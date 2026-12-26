@@ -166,3 +166,7 @@ cargo run --release -p cli -- <command> <script.js> <output>
 cargo test     # needs nothing else
 cargo verify   # compares with the real scripts; needs Node and captures/
 ```
+
+## License
+
+Licensed under the [Apache License, Version 2.0](LICENSE).
