@@ -3,15 +3,12 @@
 
 use std::fmt::Write;
 
-use super::Context;
 use super::description;
 use super::hashes::{Fnv1a, Mix};
 use super::record::Record;
-use crate::profile::Profile;
+use super::{Context, Flags};
+use crate::page_state::{PageState, Position};
 use builds::{Build, Script};
-
-/// Request property the script stamps into both records.
-pub const KIND: i64 = 2;
 
 const ORDINARY_STACK: char = 'K';
 
@@ -21,6 +18,7 @@ pub fn write(payload: &mut Vec<u8>, context: &Context) {
     let user = page.user.as_ref();
     let cookies = page.cookies.as_ref();
     let body = context.body.filter(|body| !body.is_empty());
+    let flags = context.flags();
 
     let mut record = Record(payload);
     record.text("a", "1");
@@ -28,33 +26,34 @@ pub fn write(payload: &mut Vec<u8>, context: &Context) {
     record.text("c", &page.hash);
     record.integer("d", context.server_ms());
     record.text("e", &profile.user_agent);
-    record.integer("p", seal(context).into());
+    record.integer("p", seal(context, flags).into());
     record.optional_text("g", page.connection_id.as_deref());
     if context.build.script == Script::Sportsbook {
         let marker = profile.stack_marker.unwrap_or(ORDINARY_STACK);
         record.display("h", marker);
         let sportsbook = page.sportsbook.as_ref();
-        if let Some(address) = sportsbook.and_then(|sportsbook| sportsbook.stun_address) {
-            record.display("i", address);
-        }
+        let addresses = sportsbook.map_or(&[][..], |sportsbook| &sportsbook.stun_addresses);
+        let addresses: Vec<String> = addresses.iter().map(ToString::to_string).collect();
+        record.non_empty_text("i", Some(&addresses.join(",")));
     }
     record.non_empty_text("j", page.currency_rate.as_deref());
     record.text("k", &page.host);
+    write_position(&mut record, page);
 
     record.non_empty_text("n", user.and_then(|user| user.name.as_deref()));
     record.non_empty_text("o", user.and_then(|user| user.country_id.as_deref()));
-    record.integer("q", context.detection_flags().into());
-    record.integer("r", profile.tamper_flags.into());
+    record.integer("q", flags.detections.into());
+    record.integer("r", flags.tampering.into());
     record.optional_text("s", cookies.map(|cookies| cookies.session_id.as_str()));
     record.display("t", profile.timezone_offset);
 
     record.display("u", context.reported_url());
-    record.integer("v", KIND);
+    record.integer("v", context.kind());
     if let Some(body) = body {
         record.integer("w", Fnv1a::of(body).into());
     }
     record.optional_text("x", cookies.map(|cookies| cookies.user_id.as_str()));
-    record.non_empty_text("y", profile.bsv.as_deref());
+    record.non_empty_text("y", context.storage.bsv.as_deref());
     record.text("z", &profile.timezone);
     record.text("ab", context.mode());
 
@@ -62,32 +61,76 @@ pub fn write(payload: &mut Vec<u8>, context: &Context) {
     record.integer("aa", context.has_request_gap().into());
 }
 
+/// Where the visitor is, which only the sportsbook asks for.
+fn write_position(record: &mut Record, page: &PageState) {
+    let sportsbook = page.sportsbook.as_ref();
+    let Some(position) = sportsbook.and_then(|sportsbook| sportsbook.position.as_ref()) else {
+        return;
+    };
+
+    // The script takes a zero for a missing value, and puts a place in Iceland there.
+    let latitude = reported(Some(position.latitude)).unwrap_or(66.3115939);
+    let longitude = reported(Some(position.longitude)).unwrap_or(-22.6278785);
+    record.display("l", format_args!("{latitude}~{longitude}"));
+
+    let [accuracy, altitude, altitude_accuracy, speed, heading] = details(position);
+    record.display(
+        "m",
+        format_args!(
+            "{latitude}~{longitude}~{accuracy}~{altitude}~{altitude_accuracy}~{speed}~{heading}"
+        ),
+    );
+    if position.timestamp > 0 {
+        record.integer("gt", position.timestamp);
+    }
+}
+
+fn details(position: &Position) -> [String; 5] {
+    [
+        position.accuracy,
+        position.altitude,
+        position.altitude_accuracy,
+        position.speed,
+        position.heading,
+    ]
+    .map(|value| reported(value).map_or_else(String::new, |value| value.to_string()))
+}
+
+fn reported(value: Option<f64>) -> Option<f64> {
+    value.filter(|value| *value != 0.0 && !value.is_nan())
+}
+
 /// Ties the session fields together, so that none can be changed alone.
-fn seal(context: &Context) -> u32 {
-    let (build, profile) = (context.build, context.device.profile());
-    let detections = context.detection_flags();
-    let state = if detections == profile.detection_flags {
-        context.seal_start
-    } else {
-        seal_start(build, profile, detections, context.seed)
+fn seal(context: &Context, flags: Flags) -> u32 {
+    let build = context.build;
+    let state = match context.seal_start {
+        (sealed, state) if sealed == flags => state,
+        _ => seal_start(
+            build,
+            &context.device.profile().timezone,
+            flags,
+            context.seed,
+        ),
     };
 
     let mut seal = Mix {
         table: &build.mix_table,
         state,
     };
-    write!(seal, "{}{KIND}", context.server_ms()).expect("hashing text");
+    write!(seal, "{}{}", context.server_ms(), context.kind()).expect("hashing text");
     seal.state
 }
 
-/// The part of the seal that stays the same until the page raises a detection.
-pub fn seal_start(build: &Build, profile: &Profile, detections: u32, seed: u32) -> u32 {
+/// The part of the seal that stays the same until the page raises a flag.
+pub fn seal_start(build: &Build, timezone: &str, flags: Flags, seed: u32) -> u32 {
     let mut seal = Mix {
         table: &build.mix_table,
         state: 0,
     };
-    let tampering = profile.tamper_flags;
-    let timezone = &profile.timezone;
+    let Flags {
+        detections,
+        tampering,
+    } = flags;
     write!(seal, "{seed}{tampering}{detections}{timezone}{seed}").expect("hashing text");
     seal.state
 }

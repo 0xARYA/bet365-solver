@@ -28,13 +28,15 @@
 //!
 //! The script stays the same until its address changes, so keep each [`Build`] by its
 //! [`Page::script_url`]. It can be stored with serde. Share builds as `Arc<Build>` and
-//! devices as clones of one [`Device`].
+//! devices as clones of one [`Device`]. Save [`Device::storage`] to have the browser recognised
+//! after a restart.
 //!
 //! The `read` feature, on by default, is what `Build::from_script` needs. Turn it off where
 //! builds are only loaded, to compile without a JavaScript parser.
 //!
 //! [`Client`] is the layer below, for callers who track the state of the page themselves.
 
+mod clicks;
 mod client;
 mod cookies;
 mod device;
@@ -46,6 +48,7 @@ mod profile;
 mod request;
 mod server_time;
 mod session;
+mod storage;
 mod stun;
 
 #[cfg(feature = "read")]
@@ -55,9 +58,10 @@ pub use client::Client;
 pub use device::Device;
 pub use error::{HeadersError, PageError};
 pub use page::Page;
-pub use page_state::{Cookies, PageState, Sportsbook, User};
+pub use page_state::{Cookies, PageState, Position, Sportsbook, User};
 pub use profile::Profile;
 pub use request::Request;
 pub use server_time::embedded_server_time;
 pub use session::Session;
+pub use storage::{SiteStorage, Storage};
 pub use stun::StunQuery;

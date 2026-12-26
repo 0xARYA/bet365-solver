@@ -3,7 +3,7 @@
 // Run it on the page the requests originate from: a members page for the members script, the
 // sportsbook for www. Re-read it whenever the session changes (login, new connection), since
 // cookies, the user and the sportsbook counters all change during a page's life.
-(() => {
+await (async () => {
   const config =
     (window.ns_weblib_util && window.ns_weblib_util.WebsiteConfig) ||
     (window.ns_webconsolelib_util && window.ns_webconsolelib_util.WebsiteConfig) ||
@@ -12,6 +12,27 @@
   const locator = window.Locator;
   const user = locator && locator.user;
   const domain = locator && locator.config && locator.config.domain;
+
+  // The sportsbook asks for the position of logged-in visitors. Read it only where the browser
+  // already allows that, so that capturing never prompts.
+  const readPosition = async () => {
+    const permission = await navigator.permissions.query({ name: "geolocation" });
+    if (!user || !user.isLoggedIn || permission.state !== "granted") return null;
+
+    const { coords, timestamp } = await new Promise((resolve, reject) =>
+      navigator.geolocation.getCurrentPosition(resolve, reject),
+    );
+    return {
+      latitude: coords.latitude,
+      longitude: coords.longitude,
+      accuracy: coords.accuracy,
+      altitude: coords.altitude,
+      altitude_accuracy: coords.altitudeAccuracy,
+      speed: coords.speed,
+      heading: coords.heading,
+      timestamp: Math.trunc(timestamp),
+    };
+  };
 
   const page = {
     host: location.host,
@@ -54,6 +75,9 @@
     // Clicks and the sportsbook session counters are not directly readable from the page;
     // a monitor tracks them from what it observes. Start fresh and advance as the page is used.
     clicks: 0,
+    is_exempt: window.flashvars?.IO == 1,
+    clicks_unhooked: window.flashvars?.IO !== 0,
+    is_app: window.boot?.isAppRequest == 1,
     sportsbook: {
       requests: 1,
       iframes: [...document.getElementsByTagName("iframe")].map((f) => f.src).filter(Boolean),
@@ -63,6 +87,7 @@
       subscribe: null,
       unsubscribe: null,
       subscribed_topics: null,
+      position: await readPosition().catch(() => null),
     },
   };
   return JSON.stringify(page);

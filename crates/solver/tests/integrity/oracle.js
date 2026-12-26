@@ -87,7 +87,17 @@ async function token({ profile, page, request, seed, loaded_ms }) {
     }
   }
 
-  const storage = { cf3: String(environment.install_id), cf4: environment.known_accounts, bsv: environment.bsv };
+  const site = environment.sst == null ? "casino" : environment.sportsbook ? "sportsbook" : "members";
+  const { install_id, accounts = 1, bsv } = environment.storage[site];
+  const storage = {
+    cf3: String(install_id === -1 ? 1 : install_id),
+    // The current account is not yet stored; the script adds it, reaching the solver's count.
+    cf4: Array(Math.max(accounts - 1, 0)).fill("123").join(";"),
+    bsv,
+  };
+  const store = () => {
+    if (install_id === -1) throw new Error("storage is full");
+  };
   const sandbox = {
     Date: FakeDate,
     Intl: {
@@ -105,16 +115,18 @@ async function token({ profile, page, request, seed, loaded_ms }) {
     HTMLVideoElement: class {},
     console,
     addEventListener() {},
+    setTimeout() {},
     fetch: async (_url, options) => {
       header = options.headers["X-Net-Sync-Term"];
     },
+    matchMedia: () => ({ matches: environment.no_pointer ?? false }),
     getComputedStyle: (element) => ({
       get backgroundColor() {
         const name = element.style.cssText.split(" ")[1];
         return colors[name] ?? "rgba(0, 0, 0, 0)";
       },
     }),
-    localStorage: { getItem: (key) => storage[key] ?? null, setItem() {} },
+    localStorage: { getItem: (key) => storage[key] ?? null, setItem: store },
     location: {
       host: environment.host,
       origin: `https://${environment.host}`,
@@ -123,6 +135,7 @@ async function token({ profile, page, request, seed, loaded_ms }) {
     navigator: {
       userAgent: environment.user_agent,
       hardwareConcurrency: environment.hardware_concurrency,
+      vendor: environment.vendor ?? "Google Inc.",
     },
     screen: { width: environment.screen_width, height: environment.screen_height },
   };
@@ -180,7 +193,17 @@ function eventToken(sandbox, environment, setClock) {
   let token = null;
   class ApplicationConfig {}
   const config = Object.assign(new ApplicationConfig(), sandbox.Locator.config);
-  const webdriver = environment.tamper_flags ? { webdriver: true } : {};
+  const webdriver = environment.webdriver ? { webdriver: true } : {};
+  const position = environment.sportsbook?.position;
+  const geolocation = position && {
+    permissions: { query: () => ({ then: (answer) => answer({ state: "granted" }) }) },
+    geolocation: {
+      getCurrentPosition: (answer) => {
+        const { altitude_accuracy: altitudeAccuracy, timestamp, ...coords } = position;
+        answer({ coords: { ...coords, altitudeAccuracy }, timestamp });
+      },
+    },
+  };
 
   Object.assign(sandbox, {
     addEventListener: (type, listener) => (listeners[type] = listener),
@@ -193,21 +216,19 @@ function eventToken(sandbox, environment, setClock) {
     navigator: Object.create({
       ...sandbox.navigator,
       ...webdriver,
-      vendor: "Google Inc.",
+      ...geolocation,
       plugins: [],
       maxTouchPoints: 1,
     }),
     RTCPeerConnection: class {
-      createDataChannel() {
-        const address = environment.sportsbook?.stun_answer;
-        // Browsers give the address in brackets.
-        if (address) {
-          this.onicecandidate({ candidate: { candidate: "a", type: "srflx", address } });
-        }
+      constructor() {
+        listeners.stun = (candidate) => this.onicecandidate({ candidate });
       }
+      createDataChannel() {}
       createOffer() {
         return { then() {} };
       }
+      close() {}
     },
     BroadcastChannel: class {
       addEventListener(_type, listener) {
@@ -215,10 +236,10 @@ function eventToken(sandbox, environment, setClock) {
       }
       postMessage() {}
     },
-    flashvars: { ...sandbox.flashvars, IO: 0 },
+    flashvars: { ...sandbox.flashvars, IO: environment.is_exempt ? 1 : environment.clicks_unhooked ? undefined : 0 },
     ns_gen5_config: { ApplicationConfig },
     ns_gen5_ui: { PointerProcessor: class {} },
-    boot: { isAppRequest: 0 },
+    boot: { isAppRequest: environment.is_app ? 1 : 0 },
     readit: sandbox.readit,
     ns_datalib_net: { Loader: function Loader() {} },
   });
@@ -248,10 +269,23 @@ function eventToken(sandbox, environment, setClock) {
     sandbox,
   );
 
+  if (environment.is_app) {
+    // What the script asks for before it believes to be in the app.
+    sandbox.ns_gen5_language = { Resource: {} };
+    sandbox.ns_gen5_util.Singleton = { getInstance: () => ({ getValue: () => "a@b.example" }) };
+    sandbox.ns_gen5_ui.ModuleContainerAs = { ModuleCache: { acm: {} } };
+    sandbox.Locator.subscriptionManager = {
+      _streamDataProcessor: { _connectedPublisher: "N" },
+    };
+  }
+
   vm.runInContext(script, sandbox, { filename: "bundle.js" });
-  for (let click = 0; click < environment.clicks; click++) {
-    const target = { className: `button${click}` };
-    sandbox.ns_gen5_ui.PointerProcessor.prototype._clickHandler({ isTrusted: true, target });
+  const clicks =
+    environment.clicked ??
+    Array.from({ length: environment.clicks }, (_, click) => [`button${click}`, 0, 0]);
+  for (const [className, offsetX, offsetY] of clicks) {
+    const click = { isTrusted: true, target: { className }, offsetX, offsetY };
+    sandbox.ns_gen5_ui.PointerProcessor.prototype._clickHandler(click);
   }
 
   for (const data of environment.sportsbook?.other_tabs ?? []) listeners.otherTab({ data });
@@ -276,7 +310,18 @@ function eventToken(sandbox, environment, setClock) {
     sandbox.ns_gen5_net.body = environment.body ?? "";
     const others = environment.sportsbook?.other_tabs?.length ?? 0;
     const requests = (environment.sportsbook?.requests || 1) - others;
-    for (let request = 0; request < requests; request++) listeners.xcftr({ detail: 7 });
+    const { stun_answers = [], stun_ended } = environment.sportsbook ?? {};
+    for (let request = 0; request < requests; request++) {
+      listeners.xcftr({ detail: 7 });
+      if (request > 0) continue;
+
+      // The script asks on the first request. Browsers give the addresses in brackets, and end
+      // with an empty candidate once all have answered or they give up.
+      for (const address of stun_answers) {
+        listeners.stun({ candidate: "a", type: "srflx", address });
+      }
+      if (stun_ended) listeners.stun(null);
+    }
   }
   return token;
 }

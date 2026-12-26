@@ -37,6 +37,13 @@ struct Branch {
     value: u32,
 }
 
+/// The parts of a header that come before the counter.
+struct Header {
+    prefix: [u8; 4],
+    exempt_version: [u8; 2],
+    filler: Option<[u8; 2]>,
+}
+
 pub fn find(analysis: &Analysis) -> Result<Build> {
     let mut candidates = Candidates::default();
     for (index, instruction) in analysis.instructions() {
@@ -51,12 +58,17 @@ pub fn find(analysis: &Analysis) -> Result<Build> {
         stamps[stamp] = only(&candidates.stamps[stamp], name)?;
     }
     let window_salt = only(&candidates.window_salts, "window salt")?;
-    let (prefix, filler) = candidates.prefix(analysis)?;
+    let Header {
+        prefix,
+        exempt_version,
+        filler,
+    } = candidates.header(analysis)?;
 
     Ok(Build {
         script: candidates.script()?,
         key,
         prefix,
+        exempt_version,
         filler,
         mix_table,
         stamps,
@@ -184,7 +196,7 @@ impl<'p> Candidates<'p> {
     }
 
     /// The header is `btoa(version + marker + filler + ...)`, each two bytes long.
-    fn prefix(&self, analysis: &Analysis) -> Result<([u8; 4], Option<[u8; 2]>)> {
+    fn header(&self, analysis: &Analysis) -> Result<Header> {
         let [header] = self.headers.as_slice() else {
             bail!("expected one btoa call, found {}", self.headers.len());
         };
@@ -194,15 +206,36 @@ impl<'p> Candidates<'p> {
 
         let mut terms = Vec::new();
         flatten_sum(analysis, *header, &mut terms);
-        let [_, marker, filler, ..] = terms.as_slice() else {
+        let [version, marker, filler, ..] = terms.as_slice() else {
             bail!("unexpected header layout");
         };
         let marker_text = analysis.text(*marker).context("unexpected header marker")?;
         let marker = two_bytes(marker_text)?;
 
         let prefix = [*first, *second, marker[0], marker[1]];
-        Ok((prefix, header_filler(analysis, *filler)?))
+        Ok(Header {
+            prefix,
+            exempt_version: exempt_version(analysis, *version)?,
+            filler: header_filler(analysis, *filler)?,
+        })
     }
+}
+
+/// The text that `if (exempt == 1)` puts in place of the version.
+fn exempt_version(analysis: &Analysis, version: Operand) -> Result<[u8; 2]> {
+    let variable = analysis.variable(version);
+    let mut texts = analysis.instructions().filter_map(|(index, instruction)| {
+        let is_replaced = matches!(instruction, Instruction::Load { .. })
+            && analysis.variable(Operand::new(index, 0)) == variable;
+        match analysis.assigned_constant(index)? {
+            Constant::Text(text) if is_replaced => Some(text),
+            _ => None,
+        }
+    });
+    let (Some(text), None) = (texts.next(), texts.next()) else {
+        bail!("expected one version for exempt pages");
+    };
+    two_bytes(text)
 }
 
 /// The two bytes written into the script, or `None` when it takes them from the page.

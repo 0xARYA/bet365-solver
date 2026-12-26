@@ -33,6 +33,8 @@ pub struct Build {
     pub key: [u8; 16],
     /// First bytes of the header value.
     pub prefix: [u8; 4],
+    /// Replaces the first two bytes on pages that the site exempts from most checks.
+    pub exempt_version: [u8; 2],
     /// The two bytes between prefix and counter. `None` when the page supplies them.
     pub filler: Option<[u8; 2]>,
     /// Substitution table of the hash sealing field `p`.

@@ -7,6 +7,7 @@ mod cipher;
 mod context;
 mod description;
 mod fingerprint;
+mod flags;
 mod hashes;
 mod payload;
 mod push;
@@ -16,7 +17,9 @@ use base64::{Engine, engine::general_purpose::STANDARD};
 
 pub use context::Context;
 pub use fingerprint::encode as fingerprint;
+pub use flags::Flags;
 pub use payload::seal_start;
+pub use push::is_push;
 
 /// Lowercased as HTTP/2 sends it.
 pub const NAME: &str = "x-net-sync-term";
@@ -29,7 +32,7 @@ pub fn token(context: &Context, filler: &[u8]) -> String {
     let counter = cipher::initial_counter(context.sent_ms, context.seed);
 
     let mut token = Vec::with_capacity(TYPICAL_LENGTH);
-    token.extend_from_slice(&context.build.prefix);
+    token.extend_from_slice(&context.prefix());
     token.extend_from_slice(filler);
     token.extend_from_slice(&counter);
 

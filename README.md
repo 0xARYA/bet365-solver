@@ -25,17 +25,23 @@ let headers = session.headers(Request::new(url).body(&body))?;
 ```
 
 To get a `profile`, open the browser you want to appear as and paste `collect/profile.js` into
-its console.
+its console. Each part of the site keeps its own local storage, so run it once on the sportsbook,
+once on the members area and once on the casino, and merge the `storage` each gives.
 
 - Use `device.user_agent()` as your `User-Agent`. With a different one, login returns `200` with
   an empty body.
-- Call `session.headers` once for each request, just before you send it. The header counts
+- Call `session.headers` once for each data request, just before you send it. The header counts
   requests, so the calls must be in the order the requests go out.
+- Pick a time zone that fits your address. The site refuses `UTC`, `Etc/Unknown` and
+  `Europe/Moscow`.
 - A session covers one page load. After a reload or a login, read the new page and open a new
   session.
+- Save `device.storage()` between runs and put a clone back in `Profile::storage`, or the site
+  sees a fresh browser each time and its install id changes. The account count (`i_u`) is yours
+  to keep: it grows only when a new account logs in, not on every load.
 - A `Build` stays valid until `page.script_url()` changes, so cache it by that URL.
 
-`cargo doc -p solver --open` covers clicks, navigation, tabs and the STUN check.
+`cargo doc -p solver --open` covers clicks, navigation, tabs, the visitor's position and the STUN check.
 
 ## How it works
 
@@ -116,9 +122,10 @@ b     1203944817              random seed, drawn once per page load
 d     1798265364187           time on the server's clock
 u     /some/path?x=1          address of the request
 w     2750148017              hash of the body
+l     51.5~-0.1               position, if logged in and shared
 s     3F9A…                   session cookie
 q     0                       flags: other tabs, no STUN answer
-r     0                       flags: automation, tampering, betting tools
+r     0                       flags: automation, tampering, betting tools, request rate
 p     3405691582              seal over b, d, q, r and the time zone
 f                             the page and the device
 ├ i_r    12                   requests so far

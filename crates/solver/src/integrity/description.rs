@@ -2,7 +2,6 @@
 //! leaves some of them out.
 
 use super::Context;
-use super::payload::KIND;
 use super::push;
 use super::record::{Record, push_text};
 use crate::page_state::{PageState, Sportsbook};
@@ -25,11 +24,16 @@ pub fn write(description: &mut Vec<u8>, context: &Context) {
     let user = page.user.as_ref();
 
     let mut record = Record(description);
-    record.integer("i_u", account_count(context));
+    // The casino keeps no account list, so its field stays zero.
+    let accounts = match script {
+        Script::Casino => 0,
+        _ => context.storage.accounts,
+    };
+    record.integer("i_u", accounts.into());
     if script == Script::Sportsbook {
         push::write_subscription(&mut record, context);
     }
-    write_sources(&mut record, "p", &page.scripts, IGNORED_SCRIPTS);
+    write_sources(&mut record, "p", reported_scripts(page));
     write_counters(&mut record, context);
     write_visitor(&mut record, context);
     write_request(&mut record, context);
@@ -50,35 +54,40 @@ pub fn write(description: &mut Vec<u8>, context: &Context) {
     }
 }
 
-/// The members script fails to recognise the accounts it stored, so it counts the current
-/// one again on every load.
-fn account_count(context: &Context) -> i64 {
-    if context.build.script == Script::Casino {
-        return 0;
-    }
-    let known = context.device.profile().known_accounts.as_deref();
-    let known = known.filter(|accounts| !accounts.is_empty());
-    1 + known.map_or(0, |accounts| accounts.split(';').count() as i64)
-}
-
 fn write_counters(record: &mut Record, context: &Context) {
-    let clicks = context.page.clicks.into();
+    let page = context.page;
 
     if context.build.script == Script::Sportsbook {
         let fresh = Sportsbook::default();
-        let sportsbook = context.page.sportsbook.as_ref().unwrap_or(&fresh);
-        write_sources(record, "q", &sportsbook.iframes, IGNORED_FRAMES);
-        record.integer("i_r", sportsbook.requests.max(1).into());
+        let sportsbook = page.sportsbook.as_ref().unwrap_or(&fresh);
+        write_sources(record, "q", paths(&sportsbook.iframes, IGNORED_FRAMES));
+        write_request_count(record, sportsbook.requests);
         record.integer("i_tf", sportsbook.first_bet_ms.into());
         record.integer("i_bt", sportsbook.bet_build_ms.into());
-        record.integer("i_cl", clicks);
+        write_clicks(record, page);
         return;
     }
 
-    // The other scripts never set their request count.
-    record.bytes("i_r", &[0; 8]);
+    // The other scripts never set theirs.
+    write_request_count(record, 0);
     if context.build.script == Script::Members {
-        record.integer("i_cl", clicks);
+        write_clicks(record, page);
+    }
+}
+
+/// The scripts report `i_cl` only once their click handler is installed, which they do when
+/// `flashvars.IO` is 0 — not on an exempt page, nor before `flashvars` loads.
+fn write_clicks(record: &mut Record, page: &PageState) {
+    if !page.is_exempt && !page.clicks_unhooked {
+        record.integer("i_cl", page.clicks.into());
+    }
+}
+
+/// A count that was never set is written as a long zero.
+fn write_request_count(record: &mut Record, requests: u32) {
+    match requests {
+        0 => record.bytes("i_r", &[0; 8]),
+        _ => record.integer("i_r", requests.into()),
     }
 }
 
@@ -90,7 +99,7 @@ fn write_visitor(record: &mut Record, context: &Context) {
         .map(|cookies| cookies.user_id.as_str());
     let logged_in = page.user.as_ref().is_some_and(|user| user.logged_in);
 
-    record.integer("i_ps", context.device.profile().install_id);
+    record.integer("i_ps", context.storage.install_id.unwrap_or_default());
     record.optional_text("uqid", user_id);
     record.text("uv", "");
     record.text("ur", "");
@@ -101,9 +110,12 @@ fn write_visitor(record: &mut Record, context: &Context) {
 fn write_request(record: &mut Record, context: &Context) {
     record.display("ul", context.reported_url());
     record.optional_text("rf", external_referrer(context.page));
+    if context.build.script == Script::Sportsbook {
+        write_campaign(record, &context.page.referrer);
+    }
     record.text("d", context.request_host());
     record.text("x", context.mode());
-    record.integer("i_z", KIND);
+    record.integer("i_z", context.kind());
 }
 
 /// Without a `Locator` the referrer is always reported; with one, only when it can be
@@ -115,6 +127,25 @@ fn external_referrer(page: &PageState) -> Option<&str> {
     };
     let host = user.site_host.as_deref().filter(|host| !host.is_empty())?;
     (!referrer.contains(host)).then_some(referrer)
+}
+
+/// The advertisement that led here, from the referrer. Reported when it names a Google click.
+fn write_campaign(record: &mut Record, referrer: &str) {
+    let Some((_, query)) = referrer.split_once('?') else {
+        return;
+    };
+    let value = |name: &str| {
+        let pairs = query.split('&').filter_map(|pair| pair.split_once('='));
+        let mut values = pairs.filter(|(key, value)| *key == name && !value.contains('='));
+        values.next_back().map_or("", |(_, value)| value)
+    };
+
+    let click = value("gclid");
+    if !click.is_empty() {
+        record.text("uc", value("utm_campaign"));
+        record.text("um", value("utm_medium"));
+        record.text("gc", click);
+    }
 }
 
 fn write_stamps(record: &mut Record, context: &Context) {
@@ -133,16 +164,27 @@ fn window_stamp(loaded_ms: u64, salt: u32) -> u8 {
     ((window.rotate_left(5) & 0xffff) ^ (window >> 3) ^ salt) as u8
 }
 
-/// Each address once, without its query. One that is part of an earlier one counts as seen.
-fn write_sources(record: &mut Record, key: &str, sources: &[String], ignored: &[&str]) {
-    let mut listed: Vec<&str> = Vec::with_capacity(sources.len());
-    for source in sources {
-        let ignored = ignored.iter().any(|name| source.contains(name));
-        let path = source.split('?').next().unwrap_or_default();
-        if path.is_empty() || ignored || listed.iter().any(|earlier| is_part(path, earlier)) {
-            continue;
+/// The scripts the page is reported to have, which are also searched for betting tools.
+pub fn reported_scripts(page: &PageState) -> impl Iterator<Item = &str> {
+    paths(&page.scripts, IGNORED_SCRIPTS)
+}
+
+/// Addresses without their query.
+fn paths<'a>(sources: &'a [String], ignored: &'a [&str]) -> impl Iterator<Item = &'a str> {
+    let sources = sources
+        .iter()
+        .filter(|source| !ignored.iter().any(|name| source.contains(name)));
+    let paths = sources.map(|source| source.split('?').next().unwrap_or_default());
+    paths.filter(|path| !path.is_empty())
+}
+
+/// Each address once. One that is part of an earlier one counts as seen.
+fn write_sources<'a>(record: &mut Record, key: &str, paths: impl Iterator<Item = &'a str>) {
+    let mut listed: Vec<&str> = Vec::new();
+    for path in paths {
+        if !listed.iter().any(|earlier| is_part(path, earlier)) {
+            listed.push(path);
         }
-        listed.push(path);
     }
 
     if !listed.is_empty() {
