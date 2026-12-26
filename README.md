@@ -139,11 +139,23 @@ relatives, and raises a flag when a selector mentions words such as `odds`, `sta
 On the sportsbook the browser also queries a STUN server of the site. The address in its answer
 is made up and holds the current time, and the script sends it back in the payload.
 
+## CLI
+
+```sh
+cargo run --release -p cli -- <command> <script.js> <output>
+```
+
+| Command | Output |
+| --- | --- |
+| `disassemble` | Assembly listing of the bytecode |
+| `decompile` | Readable JavaScript |
+| `runnable` | JavaScript that can run in place of the original script |
+
+`<script.js>` is the script as downloaded.
+
 ## Development
 
 ```sh
-cargo run -p cli -- <disassemble|decompile|runnable> <script.js> <output>
-
 cargo test     # needs nothing else
 cargo verify   # compares with the real scripts; needs Node and captures/
 ```
