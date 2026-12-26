@@ -20,7 +20,7 @@ use variables::Variables;
 pub use functions::Function;
 pub use paths::Paths;
 pub use register_set::RegisterSet;
-pub use sharing::Outcome;
+pub use sharing::{LostResults, Outcome};
 pub use variables::{Source, Variable};
 
 /// A program with its registers resolved.
@@ -28,7 +28,6 @@ pub struct Analysis<'p> {
     program: &'p Program,
     functions: Vec<Function>,
     variables: Variables,
-    lost_results: Vec<(usize, Outcome)>,
 }
 
 /// An operand: the instruction, and which of its registers.
@@ -61,12 +60,10 @@ impl<'p> Analysis<'p> {
         }
         let functions = functions::find(program, special)?;
         let variables = Variables::find(program, registers, &functions)?;
-        let lost_results = sharing::lost_results(program, &functions)?;
 
         Ok(Self {
             program,
             functions,
-            lost_results,
             variables,
         })
     }
@@ -87,12 +84,10 @@ impl<'p> Analysis<'p> {
         functions::position(&self.functions, functions::index_of(self.program, entry)?)
     }
 
-    /// Whether the result of a call reaches the register it is assigned to.
-    pub fn outcome(&self, call: usize) -> Outcome {
-        let position = self
-            .lost_results
-            .binary_search_by_key(&call, |(call, _)| *call);
-        position.map_or(Outcome::Kept, |position| self.lost_results[position].1)
+    /// The calls whose result the interpreter overwrites. Worked out on request, as only
+    /// code that rewrites calls needs it.
+    pub fn lost_results(&self) -> Result<LostResults> {
+        sharing::lost_results(self.program, &self.functions)
     }
 
     pub fn variable_count(&self) -> usize {

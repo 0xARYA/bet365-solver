@@ -20,8 +20,21 @@ pub enum Outcome {
     Lost,
 }
 
-/// The calls whose result is not simply kept, by index and in order.
-pub fn lost_results(program: &Program, functions: &[Function]) -> Result<Vec<(usize, Outcome)>> {
+/// The calls whose result is not simply kept.
+pub struct LostResults {
+    /// By index of the call, in order.
+    calls: Vec<(usize, Outcome)>,
+}
+
+impl LostResults {
+    /// Whether the result of a call reaches the register it is assigned to.
+    pub fn outcome(&self, call: usize) -> Outcome {
+        let position = self.calls.binary_search_by_key(&call, |(call, _)| *call);
+        position.map_or(Outcome::Kept, |position| self.calls[position].1)
+    }
+}
+
+pub fn lost_results(program: &Program, functions: &[Function]) -> Result<LostResults> {
     let steps: Result<Vec<_>> = functions
         .iter()
         .map(|function| steps(program, functions, function))
@@ -43,7 +56,9 @@ pub fn lost_results(program: &Program, functions: &[Function]) -> Result<Vec<(us
     }) {}
 
     sharing.lost.sort_unstable_by_key(|(call, _)| *call);
-    Ok(sharing.lost)
+    Ok(LostResults {
+        calls: sharing.lost,
+    })
 }
 
 /// Registers shared since the outermost call began, over the paths leading to one point.

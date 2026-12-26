@@ -5,6 +5,8 @@ use analyzer::{Analysis, Constant, Operand, Variable};
 use anyhow::{Context, Result, bail, ensure};
 use disassembler::{BinaryOp, Instruction, Literal};
 
+use crate::Script;
+
 /// First round constant of SHA-256, whose table has the same size as the mix table.
 const SHA256_FIRST: u32 = 0x428a_2f98;
 
@@ -12,30 +14,27 @@ const SHA256_FIRST: u32 = 0x428a_2f98;
 const STAMP_NAMES: [&str; 3] = ["i_vr", "i_hp", "i_kl"];
 
 pub struct Values {
+    pub script: Script,
     pub key: [u8; 16],
     pub prefix: [u8; 4],
     pub filler: Option<[u8; 2]>,
     pub mix_table: [u32; 64],
     pub stamps: [u32; 3],
     pub window_salt: u32,
-    /// Where the values above are written, in order, so the shape check can leave them out.
-    pub places: Vec<Operand>,
-    /// Decoded tables that are not values of the build, to be checked as part of its shape.
-    pub fixed_tables: Vec<Vec<u32>>,
 }
 
-type Found<T> = Vec<(T, Operand)>;
-
-/// Every candidate for every value, with where it is written.
+/// Every candidate for every value.
 #[derive(Default)]
-struct Candidates {
-    table_keys: Found<u32>,
+struct Candidates<'p> {
+    /// What the script calls itself.
+    modes: Vec<&'p str>,
+    table_keys: Vec<u32>,
     /// Tables as written, before decoding.
-    tables: Found<Vec<i64>>,
-    key_words: Vec<(u32, [(u8, Operand); 4])>,
-    stamps: [Found<u32>; 3],
-    window_salts: Found<u32>,
-    versions: Vec<[(u8, Operand); 2]>,
+    tables: Vec<Vec<i64>>,
+    key_words: Vec<(u32, [u8; 4])>,
+    stamps: [Vec<u32>; 3],
+    window_salts: Vec<u32>,
+    versions: Vec<[u8; 2]>,
     /// What is passed to `btoa`.
     headers: Vec<Operand>,
     branches: Vec<Branch>,
@@ -46,7 +45,6 @@ struct Branch {
     index: u32,
     variable: Variable,
     value: u32,
-    place: Operand,
 }
 
 impl Values {
@@ -56,35 +54,32 @@ impl Values {
             candidates.consider(analysis, index, instruction);
         }
 
-        let mut places = Vec::new();
-        let (mix_table, fixed_tables) = candidates.tables(&mut places)?;
-        let key = candidates.key(&mut places)?;
+        let mix_table = candidates.mix_table()?;
+        let key = candidates.key()?;
         let mut stamps = [0; 3];
         for (stamp, (found, name)) in stamps
             .iter_mut()
             .zip(candidates.stamps.iter().zip(STAMP_NAMES))
         {
-            *stamp = only(found, name, &mut places)?;
+            *stamp = only(found, name)?;
         }
-        let window_salt = only(&candidates.window_salts, "window salt", &mut places)?;
-        let (prefix, filler) = candidates.prefix(analysis, &mut places)?;
-        places.sort_unstable();
+        let window_salt = only(&candidates.window_salts, "window salt")?;
+        let (prefix, filler) = candidates.prefix(analysis)?;
 
         Ok(Self {
+            script: candidates.script()?,
             key,
             prefix,
             filler,
             mix_table,
             stamps,
             window_salt,
-            places,
-            fixed_tables,
         })
     }
 }
 
-impl Candidates {
-    fn consider(&mut self, analysis: &Analysis, index: usize, instruction: &Instruction) {
+impl<'p> Candidates<'p> {
+    fn consider(&mut self, analysis: &Analysis<'p>, index: usize, instruction: &Instruction) {
         let operand = |slot| Operand::new(index, slot);
         match instruction {
             Instruction::Binary { op, .. } => match op {
@@ -100,7 +95,7 @@ impl Candidates {
             Instruction::CallVm { arguments, .. } => match arguments.len() {
                 1 => {
                     let list = analysis.text(operand(1)).and_then(number_list);
-                    self.tables.extend(list.map(|list| (list, operand(1))));
+                    self.tables.extend(list);
                 }
                 2 => self.consider_field(analysis, operand(1), operand(2)),
                 _ => {}
@@ -110,6 +105,7 @@ impl Candidates {
                     self.headers.push(operand(3));
                 }
             }
+            Instruction::Load { .. } => self.modes.extend(mode(analysis, index)),
             Instruction::Branch { when: false, .. } => {
                 self.branches
                     .extend(branch(analysis, operand(0), index + 1));
@@ -126,54 +122,40 @@ impl Candidates {
             self.window_salts.extend(salt(analysis, value));
         }
         if let Some(stamp) = STAMP_NAMES.iter().position(|known| *known == name) {
-            let number = number(analysis, value);
-            self.stamps[stamp].extend(number.map(|number| (number, value)));
+            self.stamps[stamp].extend(number(analysis, value));
         }
     }
 
-    fn key(&self, places: &mut Vec<Operand>) -> Result<[u8; 16]> {
+    fn script(&self) -> Result<Script> {
+        let [mode, others @ ..] = self.modes.as_slice() else {
+            bail!("the script does not name itself");
+        };
+        ensure!(
+            others.iter().all(|other| other == mode),
+            "the script names itself in several ways"
+        );
+        Ok(match *mode {
+            "g" => Script::Casino,
+            "u" => Script::Members,
+            "s" => Script::Sportsbook,
+            unknown => bail!("unknown script {unknown:?}"),
+        })
+    }
+
+    fn key(&self) -> Result<[u8; 16]> {
         ensure!(self.key_words.len() == 4, "expected four key words");
 
         let mut key = [0; 16];
         for (index, word) in &self.key_words {
-            let bytes = &mut key[*index as usize * 4..][..4];
-            for (byte, (value, place)) in bytes.iter_mut().zip(word) {
-                *byte = *value;
-                places.push(*place);
-            }
+            key[*index as usize * 4..][..4].copy_from_slice(word);
         }
         Ok(key)
     }
 
-    /// Decodes every table and tells the mix table from those of the standard algorithms.
-    fn tables(&self, places: &mut Vec<Operand>) -> Result<([u32; 64], Vec<Vec<u32>>)> {
-        let &[(decoder_key, _), ..] = self.table_keys.as_slice() else {
-            bail!("no table decoder found");
-        };
-        ensure!(
-            self.table_keys.iter().all(|(key, _)| *key == decoder_key),
-            "conflicting table decoders"
-        );
-        places.extend(self.table_keys.iter().map(|(_, place)| *place));
-
-        let mut mix_tables = Vec::new();
-        let mut fixed_tables = Vec::new();
-        for (encoded, place) in &self.tables {
-            let decode = |&element: &i64| element as u32 ^ decoder_key;
-            let table: Vec<u32> = encoded.iter().map(decode).collect();
-            if table.len() == 64 && table[0] != SHA256_FIRST {
-                mix_tables.push(table);
-            } else {
-                fixed_tables.push(table);
-            }
-            places.push(*place);
-        }
-        Ok((self.mix_table(&mix_tables, places)?, fixed_tables))
-    }
-
     /// The table is a list in some scripts and a chain of `if (index == 0) ...` in others.
-    fn mix_table(&self, lists: &[Vec<u32>], places: &mut Vec<Operand>) -> Result<[u32; 64]> {
-        if let [table] = lists {
+    fn mix_table(&self) -> Result<[u32; 64]> {
+        let lists = self.mix_table_lists()?;
+        if let [table] = lists.as_slice() {
             return Ok(table.as_slice().try_into()?);
         }
         ensure!(lists.is_empty(), "found {} mix tables", lists.len());
@@ -192,17 +174,30 @@ impl Candidates {
                 "mix table is out of order"
             );
             table[position] = branch.value;
-            places.push(branch.place);
         }
         Ok(table)
     }
 
+    /// The decoded tables that are not those of the standard algorithms.
+    fn mix_table_lists(&self) -> Result<Vec<Vec<u32>>> {
+        let &[decoder_key, ..] = self.table_keys.as_slice() else {
+            bail!("no table decoder found");
+        };
+        ensure!(
+            self.table_keys.iter().all(|key| *key == decoder_key),
+            "conflicting table decoders"
+        );
+
+        let decode = |&element: &i64| element as u32 ^ decoder_key;
+        let tables = self.tables.iter().map(|table| table.iter().map(decode));
+        let tables = tables.map(Iterator::collect::<Vec<u32>>);
+        Ok(tables
+            .filter(|table| table.len() == 64 && table[0] != SHA256_FIRST)
+            .collect())
+    }
+
     /// The header is `btoa(version + marker + filler + ...)`, each two bytes long.
-    fn prefix(
-        &self,
-        analysis: &Analysis,
-        places: &mut Vec<Operand>,
-    ) -> Result<([u8; 4], Option<[u8; 2]>)> {
+    fn prefix(&self, analysis: &Analysis) -> Result<([u8; 4], Option<[u8; 2]>)> {
         let [header] = self.headers.as_slice() else {
             bail!("expected one btoa call, found {}", self.headers.len());
         };
@@ -216,24 +211,18 @@ impl Candidates {
             bail!("expected one version, found {}", self.versions.len());
         };
         let marker_text = analysis.text(*marker).context("unexpected header marker")?;
-        let marker_bytes = two_bytes(marker_text)?;
-        places.extend([first.1, second.1, *marker]);
+        let marker = two_bytes(marker_text)?;
 
-        let prefix = [first.0, second.0, marker_bytes[0], marker_bytes[1]];
-        Ok((prefix, header_filler(analysis, *filler, places)?))
+        let prefix = [*first, *second, marker[0], marker[1]];
+        Ok((prefix, header_filler(analysis, *filler)?))
     }
 }
 
 /// The two bytes written into the script, or `None` when it takes them from the page.
-fn header_filler(
-    analysis: &Analysis,
-    filler: Operand,
-    places: &mut Vec<Operand>,
-) -> Result<Option<[u8; 2]>> {
+fn header_filler(analysis: &Analysis, filler: Operand) -> Result<Option<[u8; 2]>> {
     if let Some((index, _)) = analysis.origin(filler)
         && let Some(Constant::Text(text)) = analysis.assigned_constant(index)
     {
-        places.push(Operand::new(index, 0));
         return two_bytes(text).map(Some);
     }
 
@@ -250,14 +239,35 @@ fn header_filler(
 }
 
 /// The table decoder is `(text * 1) ^ key`.
-fn table_key(analysis: &Analysis, operand: impl Fn(usize) -> Operand) -> Option<(u32, Operand)> {
+fn table_key(analysis: &Analysis, operand: impl Fn(usize) -> Operand) -> Option<u32> {
     let [_, one] = analysis.sides(operand(1), BinaryOp::Multiply)?;
     let key = number(analysis, operand(2))?;
-    (number(analysis, one) == Some(1)).then(|| (key, operand(2)))
+    (number(analysis, one) == Some(1)).then_some(key)
+}
+
+/// What the script calls itself, from `name || "?"`. `index` is where `"?"` is loaded.
+fn mode<'p>(analysis: &Analysis<'p>, index: usize) -> Option<&'p str> {
+    let named = index.checked_sub(2)?;
+    let falls_back = analysis.assigned_constant(index) == Some(Constant::Text("?"))
+        && matches!(
+            analysis.instruction(index - 1),
+            Instruction::Branch { when: true, .. }
+        )
+        && matches!(analysis.instruction(named), Instruction::Move { .. })
+        && analysis.variable(Operand::new(named, 0)) == analysis.variable(Operand::new(index, 0));
+    if !falls_back {
+        return None;
+    }
+
+    let (name, _) = analysis.origin(Operand::new(named, 1))?;
+    match analysis.assigned_constant(name)? {
+        Constant::Text(name) => Some(name),
+        _ => None,
+    }
 }
 
 /// The version is two characters picked from the character table.
-fn version(analysis: &Analysis, operand: impl Fn(usize) -> Operand) -> Option<[(u8, Operand); 2]> {
+fn version(analysis: &Analysis, operand: impl Fn(usize) -> Operand) -> Option<[u8; 2]> {
     let index = |slot| {
         let (index, instruction) = analysis.origin(operand(slot))?;
         let key = Operand::new(index, 2);
@@ -267,7 +277,7 @@ fn version(analysis: &Analysis, operand: impl Fn(usize) -> Operand) -> Option<[(
 }
 
 /// The bytes of `(a << 24) | (b << 16) | (c << 8) | d`.
-fn packed_word(analysis: &Analysis, word: Operand) -> Option<[(u8, Operand); 4]> {
+fn packed_word(analysis: &Analysis, word: Operand) -> Option<[u8; 4]> {
     let shifted = |operand, by| {
         let [value, amount] = analysis.sides(operand, BinaryOp::ShiftLeft)?;
         (number(analysis, amount) == Some(by)).then(|| byte(analysis, value))?
@@ -285,10 +295,10 @@ fn packed_word(analysis: &Analysis, word: Operand) -> Option<[(u8, Operand); 4]>
 }
 
 /// The constant in `(value ^ constant) & 255`.
-fn salt(analysis: &Analysis, value: Operand) -> Option<(u32, Operand)> {
+fn salt(analysis: &Analysis, value: Operand) -> Option<u32> {
     let [salted, _] = analysis.sides(value, BinaryOp::BitAnd)?;
     let [_, salt] = analysis.sides(salted, BinaryOp::BitXor)?;
-    Some((number(analysis, salt)?, salt))
+    number(analysis, salt)
 }
 
 fn branch(analysis: &Analysis, condition: Operand, next: usize) -> Option<Branch> {
@@ -305,7 +315,6 @@ fn branch(analysis: &Analysis, condition: Operand, next: usize) -> Option<Branch
         index: number(analysis, expected)?,
         variable: analysis.variable(place),
         value: whole(*value)?,
-        place,
     })
 }
 
@@ -327,9 +336,8 @@ fn flatten_sum(analysis: &Analysis, operand: Operand, terms: &mut Vec<Operand>) 
     }
 }
 
-fn byte(analysis: &Analysis, operand: Operand) -> Option<(u8, Operand)> {
-    let value = u8::try_from(number(analysis, operand)?).ok()?;
-    Some((value, operand))
+fn byte(analysis: &Analysis, operand: Operand) -> Option<u8> {
+    u8::try_from(number(analysis, operand)?).ok()
 }
 
 /// The elements of `"[1,2,...]"`.
@@ -338,11 +346,10 @@ fn number_list(text: &str) -> Option<Vec<i64>> {
     list.split(',').map(|item| item.parse().ok()).collect()
 }
 
-fn only(found: &Found<u32>, what: &str, places: &mut Vec<Operand>) -> Result<u32> {
-    let [(value, place)] = found.as_slice() else {
+fn only(found: &[u32], what: &str) -> Result<u32> {
+    let [value] = found else {
         bail!("expected one {what}, found {}", found.len());
     };
-    places.push(*place);
     Ok(*value)
 }
 

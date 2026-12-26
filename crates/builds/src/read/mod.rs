@@ -1,12 +1,12 @@
-//! Reads a build's values out of a script, after checking that nothing else has changed.
+//! Reads a build's values out of a script.
 
 mod error;
-mod shape;
 #[cfg(test)]
 mod tests;
 mod values;
 
 use analyzer::Analysis;
+use anyhow::Result;
 use disassembler::Program;
 use extractor::Registers;
 
@@ -19,26 +19,24 @@ use crate::Build;
 impl Build {
     /// Reads the values out of the script, as served.
     ///
-    /// Fails when the script is no longer the algorithm implemented here, apart from these
-    /// values; a `Build` is never returned on a guess.
+    /// Each value is found by the code that uses it. Code that changes elsewhere goes
+    /// unnoticed, so check the first headers of a new build against the site.
     pub fn from_script(script: &str) -> Result<Self, BuildError> {
-        let machine = extractor::extract(script).map_err(BuildError::Unreadable)?;
-        let program = disassembler::disassemble(&machine).map_err(BuildError::Unreadable)?;
+        Self::read(script).map_err(BuildError)
+    }
+
+    fn read(script: &str) -> Result<Self> {
+        let machine = extractor::extract(script)?;
+        let program = disassembler::disassemble(&machine)?;
         Self::from_program(&program, &machine.registers)
     }
 
-    fn from_program(program: &Program, registers: &Registers) -> Result<Self, BuildError> {
-        let analysis = Analysis::new(program, registers).map_err(BuildError::Unreadable)?;
-        let values = Values::find(&analysis).map_err(BuildError::MissingValue)?;
-
-        let shape = shape::digest(&analysis, &values.places, &values.fixed_tables)
-            .map_err(BuildError::Unreadable)?;
-        let Some(script) = shape::implemented(&shape) else {
-            return Err(BuildError::AlgorithmChanged { shape });
-        };
+    fn from_program(program: &Program, registers: &Registers) -> Result<Self> {
+        let analysis = Analysis::new(program, registers)?;
+        let values = Values::find(&analysis)?;
 
         Ok(Self {
-            script,
+            script: values.script,
             key: values.key,
             prefix: values.prefix,
             filler: values.filler,

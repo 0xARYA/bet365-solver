@@ -2,7 +2,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use analyzer::{Analysis, Outcome};
+use analyzer::{Analysis, LostResults, Outcome};
 use anyhow::{Context, Result, bail, ensure};
 use disassembler::{Address, Instruction, Literal, Program, Register};
 use extractor::{Preset, Registers};
@@ -33,7 +33,7 @@ pub fn lift(
     let mut lifter = Lifter {
         scopes: Scopes::new(program, &analysis)?,
         program,
-        analysis: &analysis,
+        lost_results: analysis.lost_results()?,
         registers,
         on_registers,
         bodies: structure
@@ -62,7 +62,7 @@ const EXIT: Statement = Statement::Return(Expression::Undefined);
 struct Lifter<'a> {
     scopes: Scopes<'a>,
     program: &'a Program,
-    analysis: &'a Analysis<'a>,
+    lost_results: LostResults,
     registers: &'a Registers,
     on_registers: bool,
     bodies: BTreeMap<Address, &'a control_flow::Block>,
@@ -199,7 +199,7 @@ impl Lifter<'_> {
         let index = self.program.index_of(address);
         let index = index.context("statement outside the program")?;
 
-        let outcome = self.analysis.outcome(index);
+        let outcome = self.lost_results.outcome(index);
         ensure!(
             self.on_registers || outcome != Outcome::Uncertain,
             "the call at {address:#x} loses its result only on some paths"

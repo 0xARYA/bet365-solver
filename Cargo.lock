@@ -87,8 +87,6 @@ dependencies = [
  "extractor",
  "serde",
  "serde-big-array",
- "sha2",
- "smallvec",
 ]
 
 [[package]]

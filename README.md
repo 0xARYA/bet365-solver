@@ -80,9 +80,8 @@ The lower route is how we read the algorithm, which `solver` implements in Rust.
 handles a new script, in 1 to 4 ms.
 
 Values such as the encryption key can change with each new script, so `builds` looks for the code
-that uses them and reads them from there. It then checks that the rest of the script matches the
-version we implemented. If it doesn't, you get an `AlgorithmChanged` error instead of a wrong
-header.
+that uses them and reads them from there. Code that changes elsewhere goes unnoticed, so check the
+first headers of a new script against the site.
 
 ### The header
 

@@ -10,7 +10,7 @@ workspace = true
 
 [features]
 # Reading scripts needs a JavaScript parser. Using a stored build does not.
-read = ["dep:analyzer", "dep:anyhow", "dep:disassembler", "dep:extractor", "dep:sha2"]
+read = ["dep:analyzer", "dep:anyhow", "dep:disassembler", "dep:extractor"]
 
 [dependencies]
 analyzer = { workspace = true, optional = true }
@@ -19,7 +19,3 @@ disassembler = { workspace = true, optional = true }
 extractor = { workspace = true, optional = true }
 serde.workspace = true
 serde-big-array = "0.5"
-sha2 = { workspace = true, optional = true }
-
-[dev-dependencies]
-smallvec.workspace = true
