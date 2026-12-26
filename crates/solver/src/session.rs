@@ -113,7 +113,7 @@ impl Session {
     ///
     /// Ask for every request the page's own code makes for data, on other hosts too, but not
     /// for images, scripts and the like. For live data, with an address under `/zap/`, first
-    /// set the connection and its topics in [`state_mut`](Self::state_mut), each time.
+    /// call [`set_subscription`](Self::set_subscription) first, each time.
     pub fn headers<'a>(
         &mut self,
         request: impl Into<Request<'a>>,
@@ -159,6 +159,28 @@ impl Session {
     /// Call when the site changes its cookies, with the new `Cookie` header.
     pub fn set_cookies(&mut self, header: &str) {
         self.client.state_mut().cookies = Some(Cookies::from_header(header));
+    }
+
+    /// Describe the live-data connection before signing its `/zap/` request: the connection
+    /// id, the batch it subscribes to and unsubscribes from (`None` for neither), and the
+    /// number of topics subscribed afterwards. Reported once, on the next [`headers`] call for
+    /// a `/zap/` URL, then forgotten — set it again for the next one.
+    ///
+    /// [`headers`]: Self::headers
+    pub fn set_subscription(
+        &mut self,
+        connection_id: &str,
+        subscribe: Option<&str>,
+        unsubscribe: Option<&str>,
+        topics: u32,
+    ) {
+        let page = self.client.state_mut();
+        page.connection_id = Some(connection_id.to_owned());
+        if let Some(sportsbook) = &mut page.sportsbook {
+            sportsbook.subscribe = subscribe.map(str::to_owned);
+            sportsbook.unsubscribe = unsubscribe.map(str::to_owned);
+            sportsbook.subscribed_topics = Some(topics);
+        }
     }
 
     /// Call when the page's address changes without a page load, as when moving between

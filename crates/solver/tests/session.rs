@@ -266,14 +266,17 @@ fn live_data_does_not_count_as_the_last_request() {
 #[test]
 fn a_connection_is_named_only_in_its_own_request() {
     let mut session = sportsbook_session();
-    let page = session.state_mut();
-    page.connection_id = Some("CID".into());
-    page.sportsbook.as_mut().unwrap().subscribe = Some("A".into());
+    session.set_subscription("CID", Some("A,B"), None, 7);
+    let set = session.state_mut().sportsbook.clone().unwrap();
+    assert_eq!(set.subscribe.as_deref(), Some("A,B"));
+    assert_eq!(set.subscribed_topics, Some(7));
 
     token(&mut session, "/zap/?uid=1", 0);
     let page = session.state_mut();
     assert_eq!(page.connection_id.as_deref(), Some(""));
-    assert_eq!(page.sportsbook.as_ref().unwrap().subscribe, None);
+    let after = page.sportsbook.as_ref().unwrap();
+    assert_eq!(after.subscribe, None);
+    assert_eq!(after.subscribed_topics, None);
 }
 
 /// The script adds an account to local storage on every load, known or not.
