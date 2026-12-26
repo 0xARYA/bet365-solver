@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 /// The loaded page a request is sent from.
 #[derive(Debug, Clone, Default, Deserialize, Serialize)]
 #[serde(default)]
-pub struct Page {
+pub struct PageState {
     /// `location.host`.
     pub host: String,
     /// `location.hash`.
@@ -34,7 +34,7 @@ pub struct Page {
     pub manifest_version: Option<String>,
 }
 
-impl Page {
+impl PageState {
     pub fn new(host: impl Into<String>) -> Self {
         Self {
             host: host.into(),

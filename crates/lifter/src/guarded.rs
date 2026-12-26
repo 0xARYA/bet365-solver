@@ -6,8 +6,9 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::control_flow::{Block, Statement, Structure};
 use disassembler::{Address, Instruction};
+
+use crate::control_flow::{Block, Statement, Structure};
 
 /// The functions that may be running on behalf of a `try` body.
 pub fn functions(structure: &Structure) -> BTreeSet<Address> {

@@ -1,6 +1,6 @@
 //! Matchers for the source shapes the interpreter is built from.
 
-use anyhow::{Context, Result, ensure};
+use anyhow::{Result, bail, ensure};
 use oxc::{
     ast::ast::*,
     syntax::operator::{BinaryOperator, UpdateOperator},
@@ -50,7 +50,7 @@ pub fn byte(value: f64) -> Result<u8> {
 pub fn block<'x, 'a>(body: &'x ArrowFunctionBody<'a>) -> Result<&'x FunctionBody<'a>> {
     match body {
         ArrowFunctionBody::FunctionBody(body) => Ok(body),
-        _ => None.context("arrow function has no block body"),
+        _ => bail!("arrow function has no block body"),
     }
 }
 

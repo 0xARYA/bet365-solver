@@ -17,6 +17,7 @@ pub fn block(block: &mut Block) {
             rewrite(expression);
         }
     }
+
     *block = std::mem::take(block)
         .into_iter()
         .flat_map(unnest)

@@ -173,7 +173,9 @@ impl Instruction {
                 .chain(arguments)
                 .copied()
                 .collect(),
-            Self::CallVm { arguments, .. } => arguments.iter().map(|b| b.argument).collect(),
+            Self::CallVm { arguments, .. } => {
+                arguments.iter().map(|binding| binding.argument).collect()
+            }
             Self::Return { value, .. } | Self::Throw { value } => smallvec![*value],
             Self::Branch { condition, .. } => smallvec![*condition],
             _ => smallvec![],

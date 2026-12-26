@@ -9,7 +9,7 @@ use url::Url;
 use crate::device::Device;
 use crate::error::HeadersError;
 use crate::integrity;
-use crate::page::Page;
+use crate::page_state::PageState;
 use crate::request::Request;
 use builds::{Build, Script};
 
@@ -18,12 +18,12 @@ const LOGIN_PATH: &str = "/loginapi/lp/login";
 /// Paths the casino script signs; it leaves every other request alone.
 const CASINO_PATHS: [&str; 2] = [LOGIN_PATH, "/members/lp/default.aspx"];
 
-/// One page load in one browser. It only computes headers; sending is up to the caller.
+/// One page load in one browser.
 #[derive(Debug, Clone)]
 pub struct Client {
     build: Arc<Build>,
     device: Device,
-    page: Page,
+    page: PageState,
     seed: u32,
     seal_start: u32,
     guid: HeaderValue,
@@ -33,7 +33,7 @@ pub struct Client {
 impl Client {
     /// Share the build and the device between clients as an `Arc<Build>` and a [`Device`];
     /// a plain `Build` and [`Profile`](crate::Profile) work too.
-    pub fn new(build: impl Into<Arc<Build>>, device: impl Into<Device>, page: Page) -> Self {
+    pub fn new(build: impl Into<Arc<Build>>, device: impl Into<Device>, page: PageState) -> Self {
         let (build, device) = (build.into(), device.into());
         let seed = rand::random_range(0..0x7fff_ffff);
         Self {
@@ -61,7 +61,7 @@ impl Client {
     }
 
     /// Cookies and the signed-in user change during a page's life.
-    pub fn page_mut(&mut self) -> &mut Page {
+    pub fn state_mut(&mut self) -> &mut PageState {
         &mut self.page
     }
 
@@ -104,7 +104,7 @@ impl Client {
         self.build.script
     }
 
-    pub(crate) fn page(&self) -> &Page {
+    pub(crate) fn page(&self) -> &PageState {
         &self.page
     }
 

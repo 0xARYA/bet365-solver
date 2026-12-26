@@ -133,10 +133,6 @@ impl<'a> Builder<'a> {
             &self.ast,
         )
     }
-
-    fn evaluate(&self, expression: ast::Expression<'a>) -> Statement<'a> {
-        Statement::new_expression_statement(SPAN, expression, &self.ast)
-    }
 }
 
 /// Whether the statement itself can raise an error to discard. Nested blocks and called

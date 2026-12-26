@@ -70,8 +70,7 @@ impl<'a> Builder<'a> {
                 Some(declaration) => self.declare(declaration, *target, value),
                 None => {
                     let old = Expression::Variable(*target);
-                    let assignment = self.assignment(self.target(*target), &old, value);
-                    Statement::new_expression_statement(SPAN, assignment, &self.ast)
+                    self.evaluate(self.assignment(self.target(*target), &old, value))
                 }
             },
 
@@ -85,13 +84,10 @@ impl<'a> Builder<'a> {
                     property: Box::new(property.clone()),
                 };
                 let target = self.member(object, property).into();
-                let assignment = self.assignment(target, &old, value);
-                Statement::new_expression_statement(SPAN, assignment, &self.ast)
+                self.evaluate(self.assignment(target, &old, value))
             }
 
-            Lifted::Evaluate(value) => {
-                Statement::new_expression_statement(SPAN, self.expression(value), &self.ast)
-            }
+            Lifted::Evaluate(value) => self.evaluate(self.expression(value)),
 
             Lifted::If {
                 condition,
@@ -127,22 +123,7 @@ impl<'a> Builder<'a> {
                 body,
                 catch,
                 finally,
-            } => {
-                let parameter = catch.iter().any(uses_error).then(|| {
-                    let name = names::CAUGHT;
-                    let error = BindingPattern::new_binding_identifier(SPAN, name, &self.ast);
-                    CatchParameter::new(SPAN, error, None, &self.ast)
-                });
-                let handler = CatchClause::boxed(SPAN, parameter, self.block(catch), &self.ast);
-
-                Statement::new_try_statement(
-                    SPAN,
-                    self.block(body),
-                    Some(handler),
-                    (!finally.is_empty()).then(|| self.block(finally)),
-                    &self.ast,
-                )
-            }
+            } => self.attempt(body, catch, finally),
 
             Lifted::Share(registers) => self.share(registers),
 
@@ -157,6 +138,23 @@ impl<'a> Builder<'a> {
         }
     }
 
+    fn attempt(&self, body: &Block, catch: &Block, finally: &Block) -> Statement<'a> {
+        let parameter = catch.iter().any(uses_error).then(|| {
+            let name = names::CAUGHT;
+            let error = BindingPattern::new_binding_identifier(SPAN, name, &self.ast);
+            CatchParameter::new(SPAN, error, None, &self.ast)
+        });
+        let handler = CatchClause::boxed(SPAN, parameter, self.block(catch), &self.ast);
+
+        Statement::new_try_statement(
+            SPAN,
+            self.block(body),
+            Some(handler),
+            (!finally.is_empty()).then(|| self.block(finally)),
+            &self.ast,
+        )
+    }
+
     fn declare(
         &self,
         declaration: Declaration,
@@ -169,6 +167,7 @@ impl<'a> Builder<'a> {
         };
         let value = (*value != Expression::Undefined).then(|| self.expression(value));
         let declarator = self.declarator(variable, value);
+
         Statement::new_variable_declaration(SPAN, kind, self.list([declarator]), false, &self.ast)
     }
 
@@ -262,6 +261,10 @@ impl<'a> Builder<'a> {
         }
         let name = self.text(&self.name(variable));
         AssignmentTarget::new_assignment_target_identifier(SPAN, name, &self.ast)
+    }
+
+    pub(super) fn evaluate(&self, expression: ast::Expression<'a>) -> Statement<'a> {
+        Statement::new_expression_statement(SPAN, expression, &self.ast)
     }
 
     fn block(&self, block: &Block) -> ArenaBox<'a, BlockStatement<'a>> {

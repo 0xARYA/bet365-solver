@@ -1,4 +1,4 @@
-// Paste into the console on a loaded bet365 page to capture the per-session `Page` inputs
+// Paste into the console on a loaded bet365 page to capture the per-session `PageState` inputs
 // the solver needs (as opposed to the device `Profile`, which profile.js handles).
 // Run it on the page the requests originate from: a members page for the members script, the
 // sportsbook for www. Re-read it whenever the session changes (login, new connection), since

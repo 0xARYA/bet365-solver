@@ -33,8 +33,8 @@ pub fn write(payload: &mut Vec<u8>, context: &Context) {
     if context.build.script == Script::Sportsbook {
         let marker = profile.stack_marker.unwrap_or(ORDINARY_STACK);
         record.display("h", marker);
-        let stun_address = page.sportsbook.as_ref().and_then(|s| s.stun_address);
-        if let Some(address) = stun_address {
+        let sportsbook = page.sportsbook.as_ref();
+        if let Some(address) = sportsbook.and_then(|sportsbook| sportsbook.stun_address) {
             record.display("i", address);
         }
     }

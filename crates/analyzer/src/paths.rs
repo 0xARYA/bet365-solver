@@ -7,7 +7,7 @@ use disassembler::{Instruction, Program, Register};
 
 use crate::functions::index_of;
 
-/// Where control can go inside one function. Everything here is by instruction index.
+/// The jumps, labels and `try` regions of one function, all by instruction index.
 pub struct Paths {
     /// Each instruction that leads elsewhere than to the next one, with where to; in order.
     jumps: Vec<(usize, usize)>,

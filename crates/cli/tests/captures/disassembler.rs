@@ -58,10 +58,10 @@ fn members_build() {
 #[ignore = "needs captures"]
 fn listing_starts_with_the_date_lookup() {
     let listing = capture("www").to_string();
-    let opening: Vec<&str> = listing.lines().take(9).map(str::trim).collect();
+    let opening: Vec<&str> = listing.lines().skip(6).take(3).map(str::trim).collect();
 
     assert_eq!(
-        opening[6..],
+        opening,
         [
             "00015  load    r13, \"Date\"",
             "0001d  get     r11, r12[r13]",

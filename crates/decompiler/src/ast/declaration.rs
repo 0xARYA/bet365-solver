@@ -1,5 +1,9 @@
 use lifter::{Function, Variable};
-use oxc::{allocator::ArenaVec, ast::ast::*, span::SPAN};
+use oxc::{
+    allocator::{ArenaBox, ArenaVec},
+    ast::ast::*,
+    span::SPAN,
+};
 
 use super::Builder;
 use crate::{Style, layout::initial_state, names};
@@ -8,6 +12,12 @@ impl<'a> Builder<'a> {
     /// Declarations that have no better place, the initial state if this is the program
     /// itself, the functions declared inside, then the code that uses them.
     pub(super) fn body(&self, function: &Function) -> ArenaVec<'a, Statement<'a>> {
+        let leading = self.leading(function);
+        if function.functions.is_empty() {
+            let code = self.statements(&function.body);
+            return self.list(leading.into_iter().chain(code));
+        }
+
         let state = if function.entry == self.root {
             initial_state(&function.body)
         } else {
@@ -15,21 +25,9 @@ impl<'a> Builder<'a> {
         };
         let (state, code) = function.body.split_at(state);
 
-        let leading = self.leading(function);
-        let mut sections = Vec::new();
-        if function.functions.is_empty() {
-            let code = leading.into_iter().chain(self.statements(code));
-            return self.list(code);
-        }
-
-        sections.push(leading.into_iter().collect());
-        sections.push(self.statements(state));
-        sections.extend(
-            function
-                .functions
-                .iter()
-                .map(|inner| vec![self.function(inner)]),
-        );
+        let mut sections = vec![leading.into_iter().collect(), self.statements(state)];
+        let functions = function.functions.iter();
+        sections.extend(functions.map(|inner| vec![self.function(inner)]));
         sections.push(self.statements(code));
 
         let mut body = Vec::new();
@@ -44,15 +42,23 @@ impl<'a> Builder<'a> {
 
     fn leading(&self, function: &Function) -> Option<Statement<'a>> {
         let variables = self.layout.leading(function.entry);
+        if variables.is_empty() {
+            return None;
+        }
+
+        let kind = VariableDeclarationKind::Let;
         let declarators = variables
             .iter()
             .map(|variable| self.declarator(*variable, None));
+        let declarators = self.list(declarators);
 
-        (!variables.is_empty()).then(|| {
-            let kind = VariableDeclarationKind::Let;
-            let declarators = self.list(declarators);
-            Statement::new_variable_declaration(SPAN, kind, declarators, false, &self.ast)
-        })
+        Some(Statement::new_variable_declaration(
+            SPAN,
+            kind,
+            declarators,
+            false,
+            &self.ast,
+        ))
     }
 
     pub(super) fn declarator(
@@ -64,6 +70,26 @@ impl<'a> Builder<'a> {
     }
 
     fn function(&self, function: &Function) -> Statement<'a> {
+        let name = self.text(&names::function(function.entry));
+        let body = FunctionBody::boxed(SPAN, self.list([]), self.body(function), &self.ast);
+
+        Statement::new_function_declaration(
+            SPAN,
+            FunctionType::FunctionDeclaration,
+            Some(BindingIdentifier::new(SPAN, name, &self.ast)),
+            false,
+            false,
+            false,
+            None,
+            None,
+            self.parameters(function),
+            None,
+            Some(body),
+            &self.ast,
+        )
+    }
+
+    fn parameters(&self, function: &Function) -> ArenaBox<'a, FormalParameters<'a>> {
         let parameters = match self.style {
             Style::Readable => function.parameters.as_slice(),
             Style::Runnable => &[],
@@ -83,29 +109,12 @@ impl<'a> Builder<'a> {
                 &self.ast,
             )
         });
-        let parameters = FormalParameters::boxed(
+
+        FormalParameters::boxed(
             SPAN,
             FormalParameterKind::FormalParameter,
             self.list(parameters),
             None,
-            &self.ast,
-        );
-
-        let name = self.text(&names::function(function.entry));
-        let body = FunctionBody::boxed(SPAN, self.list([]), self.body(function), &self.ast);
-
-        Statement::new_function_declaration(
-            SPAN,
-            FunctionType::FunctionDeclaration,
-            Some(BindingIdentifier::new(SPAN, name, &self.ast)),
-            false,
-            false,
-            false,
-            None,
-            None,
-            parameters,
-            None,
-            Some(body),
             &self.ast,
         )
     }

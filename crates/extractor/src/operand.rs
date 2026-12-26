@@ -73,12 +73,11 @@ struct ReaderTraits<'v> {
 
 impl ReaderTraits<'_> {
     fn xor_key(&self, binary: &BinaryExpression) -> Option<f64> {
-        let vm = self.vm;
         if binary.operator != BinaryOperator::BitwiseXOR {
             return None;
         }
 
-        if vm.reads_byte(&binary.right) {
+        if self.vm.reads_byte(&binary.right) {
             number(&binary.left)
         } else {
             number(&binary.right)

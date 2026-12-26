@@ -15,7 +15,7 @@ const HEADER: usize = 20;
 /// # use std::net::UdpSocket;
 /// # use solver::{Session, StunQuery};
 /// # fn run(server: &str, session: &mut Session) -> std::io::Result<()> {
-/// // `server` is `PageLoad::stun_server`, taken before `PageLoad::open`.
+/// // `server` is `Page::stun_server`, taken before `Page::open`.
 /// let socket = UdpSocket::bind("0.0.0.0:0")?;
 /// let query = StunQuery::new();
 /// socket.send_to(query.request(), server)?;
@@ -44,7 +44,7 @@ impl StunQuery {
         Self { request }
     }
 
-    /// The datagram to send to [`PageLoad::stun_server`](crate::PageLoad::stun_server).
+    /// The datagram to send to [`Page::stun_server`](crate::Page::stun_server).
     pub fn request(&self) -> &[u8] {
         &self.request
     }
@@ -75,6 +75,7 @@ impl StunQuery {
         for (byte, mask) in bytes.iter_mut().zip(&self.request[4..]) {
             *byte ^= mask;
         }
+
         if let Ok(address) = <[u8; 4]>::try_from(bytes.as_slice()) {
             return Some(Ipv4Addr::from(address).into());
         }

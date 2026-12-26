@@ -33,6 +33,7 @@ pub fn read(program: &Program, vm: &Interpreter, name: &str) -> Result<Table> {
     if let Some(failure) = reader.failure {
         return Err(failure);
     }
+
     Ok(Table {
         opcodes: reader.opcodes,
         string_key: only("string key", &reader.string_keys)?,

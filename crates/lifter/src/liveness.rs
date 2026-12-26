@@ -60,13 +60,7 @@ pub fn before_block(block: &[Statement], after: &Live, exits: &Exits) -> Live {
 
 pub fn before_statement(statement: &Statement, after: &Live, exits: &Exits) -> Live {
     let mut live = match statement {
-        Statement::Assign { target, .. } => {
-            let mut live = *after;
-            live.remove(*target);
-            live
-        }
-
-        Statement::If { .. } => after_operands(statement, after, exits),
+        Statement::Assign { .. } | Statement::If { .. } => after_operands(statement, after, exits),
 
         Statement::While { condition, body } => {
             let mut head = *after;

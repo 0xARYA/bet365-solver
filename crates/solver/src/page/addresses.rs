@@ -35,6 +35,7 @@ pub fn sportsbook_script(settings: &Settings) -> Result<String, PageError> {
         .and_then(|modules| modules.first()?.as_object())
         .ok_or(PageError::Missing("CW"))?;
     let (name, version) = (required(module, "M")?, required(module, "V")?);
+
     let root = required(settings, "BLOB_PATH")?;
     let site = required(settings, "SITE_NAME")?;
     Ok(format!("{root}js/{site}/{name}/{version}/{name}.js"))
@@ -57,6 +58,7 @@ pub fn members_script(
             .and_then(Value::as_object)
             .ok_or(PageError::Missing("module version"))?;
         let version = required(module, "v")?;
+
         let files = module.get("f").and_then(Value::as_u64).unwrap_or(0);
         let styles = if files & 2 != 0 { "S" } else { "" };
         let texts = if files & 1 != 0 { "L" } else { "" };
@@ -87,6 +89,5 @@ pub fn script_addresses(url: &Url, html: &str) -> Vec<String> {
 }
 
 pub fn join(url: &Url, address: &str) -> Result<Url, PageError> {
-    url.join(address)
-        .map_err(|_| PageError::Missing("valid address"))
+    url.join(address).map_err(|_| PageError::Missing("address"))
 }

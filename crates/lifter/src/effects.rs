@@ -80,10 +80,12 @@ fn total(entry: Address, direct: &BTreeMap<Address, Direct>) -> Option<Total> {
         if !visited.insert(function) {
             continue;
         }
+
         let effects = &direct[&function];
         if effects.runs_page_code {
             return None;
         }
+
         assigned.extend(&effects.assigned);
         stores |= effects.stores;
         pending.extend(&effects.called);
@@ -97,6 +99,7 @@ impl Direct {
         for statement in &function.body {
             found.statement(statement);
         }
+
         found
             .assigned
             .retain(|variable| variable.owner != function.entry);

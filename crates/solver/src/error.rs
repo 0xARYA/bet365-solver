@@ -5,7 +5,8 @@ use std::fmt;
 pub enum HeadersError {
     /// The page's host or the request's address is not valid.
     Url(url::ParseError),
-    /// The script needs this value of the [`Page`](crate::Page), which is missing or malformed.
+    /// The script needs this value of the [`PageState`](crate::PageState), which is missing or
+    /// malformed.
     PageValue(&'static str),
 }
 
@@ -29,7 +30,8 @@ impl std::error::Error for HeadersError {}
 /// Why a downloaded page could not be used.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PageError {
-    /// Neither a sportsbook page nor one of the members area. A block page reads as this too.
+    /// Not a page of the sportsbook, the members area or the casino. A block page reads as
+    /// this too.
     NotSupported,
     /// The site no longer supplies this value where it used to, or it was not passed on whole.
     Missing(&'static str),

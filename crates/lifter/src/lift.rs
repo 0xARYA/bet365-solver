@@ -196,15 +196,19 @@ impl Lifter<'_> {
 
     /// Whether the interpreter overwrites the result of the call.
     fn loses_result(&self, address: Address) -> Result<bool> {
+        if self.on_registers {
+            return Ok(false);
+        }
+
         let index = self.program.index_of(address);
         let index = index.context("statement outside the program")?;
 
         let outcome = self.lost_results.outcome(index);
         ensure!(
-            self.on_registers || outcome != Outcome::Uncertain,
+            outcome != Outcome::Uncertain,
             "the call at {address:#x} loses its result only on some paths"
         );
-        Ok(!self.on_registers && outcome == Outcome::Lost)
+        Ok(outcome == Outcome::Lost)
     }
 
     fn unassigned_call(

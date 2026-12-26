@@ -55,12 +55,12 @@ fn members_headers_follow_the_page() {
     let foreign = client.headers("https://www.bet365.com/a").unwrap();
     assert!(foreign.is_empty());
 
-    client.page_mut().guid = None;
+    client.state_mut().guid = None;
     let drawn = client.headers("/a").unwrap()["x-request-id"].clone();
     assert_eq!(drawn.len(), 36);
     assert_eq!(client.headers("/a").unwrap()["x-request-id"], drawn);
 
-    client.page_mut().sst = None;
+    client.state_mut().sst = None;
     assert_eq!(client.headers("/a"), Err(HeadersError::PageValue("sst")));
 }
 

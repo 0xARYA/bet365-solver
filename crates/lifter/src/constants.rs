@@ -56,6 +56,7 @@ fn constants(block: &mut Block, once: &BTreeSet<Variable>, unchanging: &BTreeSet
                 replace(statement, &known, value);
             }
         }
+
         for inner in block[at].blocks_mut() {
             constants(inner, once, unchanging);
         }
@@ -94,9 +95,10 @@ fn defaults(block: &mut Block, private: &impl Fn(&Variable) -> bool) {
                 right: right.clone(),
             };
             for operand in next.operands_mut() {
-                replace_in(operand, &defaulted, &Expression::Variable(*target));
+                operand.replace(&defaulted, &Expression::Variable(*target));
             }
         }
+
         for inner in block[at].blocks_mut() {
             defaults(inner, private);
         }
@@ -105,19 +107,9 @@ fn defaults(block: &mut Block, private: &impl Fn(&Variable) -> bool) {
 
 fn replace(statement: &mut Statement, known: &Expression, value: &Expression) {
     for expression in statement.expressions_mut() {
-        replace_in(expression, known, value);
+        expression.replace(known, value);
     }
     for inner in statement.blocks_mut().into_iter().flatten() {
         replace(inner, known, value);
-    }
-}
-
-pub fn replace_in(expression: &mut Expression, known: &Expression, value: &Expression) {
-    if expression == known {
-        *expression = value.clone();
-        return;
-    }
-    for child in expression.children_mut() {
-        replace_in(child, known, value);
     }
 }

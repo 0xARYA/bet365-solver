@@ -237,6 +237,17 @@ impl Expression {
         }
     }
 
+    /// Replaces every occurrence of `known` with `value`.
+    pub(crate) fn replace(&mut self, known: &Self, value: &Self) {
+        if self == known {
+            *self = value.clone();
+            return;
+        }
+        for child in self.children_mut() {
+            child.replace(known, value);
+        }
+    }
+
     /// Whether evaluating it only reads: it can be repeated, or swapped with another read,
     /// without a difference. Assumes page getters and conversions have no side effects.
     pub fn is_inert(&self) -> bool {

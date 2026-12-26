@@ -21,12 +21,12 @@ pub struct Function {
     /// Positions, in the list of functions, of those it calls or makes closures of.
     pub callees: Vec<usize>,
     /// Registers whose values belong to it.
-    pub own: RegisterSet,
+    pub(crate) own: RegisterSet,
     /// Registers of its callers that it, or a function it calls, uses.
     pub outer: RegisterSet,
     /// Its own registers that a function it calls uses.
     pub(crate) captured: RegisterSet,
-    pub paths: Paths,
+    pub(crate) paths: Paths,
     /// For each register it uses, the position of the function it belongs to.
     owners: [Option<u16>; 256],
 }

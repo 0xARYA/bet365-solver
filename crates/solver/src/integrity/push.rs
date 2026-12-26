@@ -7,7 +7,8 @@ use super::record::Record;
 pub fn write_subscription(record: &mut Record, context: &Context) {
     let page = context.page;
     let connection = page.connection_id.as_deref().filter(|id| !id.is_empty());
-    let topics = page.sportsbook.as_ref().and_then(|s| s.subscribed_topics);
+    let sportsbook = page.sportsbook.as_ref();
+    let topics = sportsbook.and_then(|sportsbook| sportsbook.subscribed_topics);
 
     if is_push_request(context)
         && let (Some(topics), Some(connection)) = (topics, connection)
@@ -22,15 +23,16 @@ pub fn write_subscription(record: &mut Record, context: &Context) {
 /// The script also cuts long lists at 1023 characters, but its interpreter then restores the
 /// uncut ones, so they are sent whole.
 pub fn write_batch(record: &mut Record, context: &Context) {
-    let Some(session) = context.page.sportsbook.as_ref() else {
+    let Some(sportsbook) = context.page.sportsbook.as_ref() else {
         return;
     };
     if !is_push_request(context) {
         return;
     }
 
-    let subscribe = session.subscribe.as_deref().filter(|list| !list.is_empty());
-    let unsubscribe = session.unsubscribe.as_deref();
+    let subscribe = sportsbook.subscribe.as_deref();
+    let subscribe = subscribe.filter(|list| !list.is_empty());
+    let unsubscribe = sportsbook.unsubscribe.as_deref();
     let unsubscribe = unsubscribe.filter(|list| !list.is_empty());
 
     match (subscribe, unsubscribe) {

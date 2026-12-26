@@ -10,6 +10,7 @@ fn main() -> Result<()> {
     let [command, script, output] = arguments.as_slice() else {
         bail!(USAGE);
     };
+
     let command = command
         .to_str()
         .and_then(Command::from_name)

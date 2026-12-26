@@ -10,8 +10,6 @@ use anyhow::Result;
 use disassembler::Program;
 use extractor::Registers;
 
-use values::Values;
-
 pub use error::BuildError;
 
 use crate::Build;
@@ -32,17 +30,6 @@ impl Build {
     }
 
     fn from_program(program: &Program, registers: &Registers) -> Result<Self> {
-        let analysis = Analysis::new(program, registers)?;
-        let values = Values::find(&analysis)?;
-
-        Ok(Self {
-            script: values.script,
-            key: values.key,
-            prefix: values.prefix,
-            filler: values.filler,
-            mix_table: values.mix_table,
-            stamps: values.stamps,
-            window_salt: values.window_salt,
-        })
+        values::find(&Analysis::new(program, registers)?)
     }
 }

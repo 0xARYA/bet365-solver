@@ -5,7 +5,7 @@ use http::HeaderMap;
 
 use crate::client::{Client, now_ms};
 use crate::error::HeadersError;
-use crate::page::{Cookies, Page, Sportsbook};
+use crate::page_state::{Cookies, PageState, Sportsbook};
 use crate::request::Request;
 use builds::Script;
 
@@ -82,37 +82,37 @@ impl Session {
 
     /// Call when the site changes its cookies, with the new `Cookie` header.
     pub fn set_cookies(&mut self, header: &str) {
-        self.client.page_mut().cookies = Some(Cookies::from_header(header));
+        self.client.state_mut().cookies = Some(Cookies::from_header(header));
     }
 
     /// Call when the page's address changes without a page load, as when moving between
     /// sections of the sportsbook.
     pub fn navigate(&mut self, url: &str) {
         let hash = url.find('#').map_or("", |at| &url[at..]);
-        self.client.page_mut().hash = hash.to_owned();
+        self.client.state_mut().hash = hash.to_owned();
     }
 
     /// Call when the user clicks on the page.
     pub fn click(&mut self) {
-        self.client.page_mut().clicks += 1;
+        self.client.state_mut().clicks += 1;
     }
 
     /// Call when the page loads another script. Pages start without the ones loaded later, so
-    /// there is nothing to call for a client that does not load them.
+    /// there is nothing to call for a caller that does not load them.
     pub fn script_loaded(&mut self, url: impl Into<String>) {
-        self.client.page_mut().scripts.push(url.into());
+        self.client.state_mut().scripts.push(url.into());
     }
 
     /// Call when the page adds a frame.
     pub fn frame_loaded(&mut self, url: impl Into<String>) {
-        if let Some(sportsbook) = &mut self.client.page_mut().sportsbook {
+        if let Some(sportsbook) = &mut self.client.state_mut().sportsbook {
             sportsbook.iframes.push(url.into());
         }
     }
 
     /// Call with what [`StunQuery::read`](crate::StunQuery::read) gives.
     pub fn stun_answered(&mut self, address: IpAddr) {
-        if let Some(sportsbook) = &mut self.client.page_mut().sportsbook {
+        if let Some(sportsbook) = &mut self.client.state_mut().sportsbook {
             match address {
                 IpAddr::V6(address) => sportsbook.stun_address = Some(address),
                 IpAddr::V4(_) => sportsbook.detection_flags |= detection::PLAIN_STUN_ANSWER,
@@ -130,7 +130,7 @@ impl Session {
         let is_same_session = session_id(self) == session_id(other);
 
         let is_sportsbook = other.client.script() == Script::Sportsbook;
-        if let Some(sportsbook) = &mut self.client.page_mut().sportsbook
+        if let Some(sportsbook) = &mut self.client.state_mut().sportsbook
             && is_sportsbook
         {
             sportsbook.requests += 1;
@@ -142,8 +142,8 @@ impl Session {
     }
 
     /// Everything the page reports about itself, for what the calls above do not cover.
-    pub fn page_mut(&mut self) -> &mut Page {
-        self.client.page_mut()
+    pub fn state_mut(&mut self) -> &mut PageState {
+        self.client.state_mut()
     }
 
     /// The address as the page's own code would write it, which is what the headers report.
@@ -159,23 +159,25 @@ impl Session {
     fn count(&mut self, url: &str, sent_ms: u64) {
         let loaded_ms = self.client.loaded_ms();
         let selected_ms = self.selected_ms;
-        let lowercase = url.to_lowercase();
         let user = self.client.page().user.as_ref();
         let logged_in = user.is_some_and(|user| user.logged_in);
-        let waited = sent_ms.saturating_sub(loaded_ms) > STUN_PATIENCE_MS;
-        let page = self.sportsbook();
+        let lowercase = url.to_lowercase();
+        let sportsbook = self.sportsbook();
 
         if !UNCOUNTED.iter().any(|part| url.contains(part)) {
-            page.requests += 1;
+            sportsbook.requests += 1;
         }
-        let is_unanswered = page.stun_address.is_none() && waited;
+
+        let waited = sent_ms.saturating_sub(loaded_ms) > STUN_PATIENCE_MS;
+        let is_unanswered = sportsbook.stun_address.is_none() && waited;
         if is_unanswered && !logged_in && url.contains("contentapi") {
-            page.detection_flags |= detection::NO_STUN_ANSWER;
+            sportsbook.detection_flags |= detection::NO_STUN_ANSWER;
         }
+
         if lowercase.contains("/placebet?") {
-            page.bet_build_ms = selected_ms.map_or(0, |since| elapsed(since, sent_ms));
-            if page.first_bet_ms == 0 {
-                page.first_bet_ms = elapsed(loaded_ms, sent_ms);
+            sportsbook.bet_build_ms = selected_ms.map_or(0, |since| elapsed(since, sent_ms));
+            if sportsbook.first_bet_ms == 0 {
+                sportsbook.first_bet_ms = elapsed(loaded_ms, sent_ms);
             }
         }
         if lowercase.contains("/addbet") || lowercase.contains("/refreshslip") {
@@ -184,7 +186,7 @@ impl Session {
     }
 
     fn sportsbook(&mut self) -> &mut Sportsbook {
-        let page = self.client.page_mut();
+        let page = self.client.state_mut();
         page.sportsbook.get_or_insert_default()
     }
 }
@@ -247,7 +249,7 @@ mod tests {
         Session::new(Client::new(
             build,
             Device::new(profile),
-            Page::new("www.site.test"),
+            PageState::new("www.site.test"),
         ))
     }
 }

@@ -18,6 +18,7 @@ pub fn separates(before: &[Statement], after: &[Statement], layout: &Layout) -> 
     if is_block(last) {
         return true;
     }
+
     let starts_anew = is_block(end) || Kind::of(last, layout) != Kind::of(first, layout);
     starts_anew && !prepares(last, after)
 }

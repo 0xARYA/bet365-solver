@@ -33,8 +33,8 @@ pub fn token(context: &Context, filler: &[u8]) -> String {
     token.extend_from_slice(filler);
     token.extend_from_slice(&counter);
 
-    let payload = token.len();
+    let payload_start = token.len();
     payload::write(&mut token, context);
-    cipher::apply(&context.build.key, &counter, &mut token[payload..]);
+    cipher::apply(&context.build.key, &counter, &mut token[payload_start..]);
     STANDARD.encode(&token)
 }

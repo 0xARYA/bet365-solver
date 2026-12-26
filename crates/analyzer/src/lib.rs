@@ -12,16 +12,15 @@ mod sharing;
 mod variables;
 
 use anyhow::Result;
-use disassembler::{Address, BinaryOp, Instruction, Literal, Program};
+use disassembler::{BinaryOp, Instruction, Literal, Program};
 use extractor::{Preset, Registers};
 
-use variables::Variables;
+use variables::{Source, Variables};
 
 pub use functions::Function;
-pub use paths::Paths;
 pub use register_set::RegisterSet;
 pub use sharing::{LostResults, Outcome};
-pub use variables::{Source, Variable};
+pub use variables::Variable;
 
 /// A program with its registers resolved.
 pub struct Analysis<'p> {
@@ -47,7 +46,6 @@ impl Operand {
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Constant<'p> {
-    Undefined,
     Number(f64),
     Text(&'p str),
 }
@@ -58,6 +56,7 @@ impl<'p> Analysis<'p> {
         for register in [registers.ip, registers.this, registers.window] {
             special.insert(register);
         }
+
         let functions = functions::find(program, special)?;
         let variables = Variables::find(program, registers, &functions)?;
 
@@ -79,28 +78,10 @@ impl<'p> Analysis<'p> {
         &self.functions
     }
 
-    /// The position of the function at an address among [`functions`](Self::functions).
-    pub fn function_at(&self, entry: Address) -> Result<usize> {
-        functions::position(&self.functions, functions::index_of(self.program, entry)?)
-    }
-
     /// The calls whose result the interpreter overwrites. Worked out on request, as only
     /// code that rewrites calls needs it.
     pub fn lost_results(&self) -> Result<LostResults> {
         sharing::lost_results(self.program, &self.functions)
-    }
-
-    pub fn variable_count(&self) -> usize {
-        self.variables.len()
-    }
-
-    pub fn operands(&self, instruction: usize) -> impl Iterator<Item = Operand> + Clone + use<> {
-        let count = self.variables.of(instruction).len();
-        (0..count).map(move |slot| Operand::new(instruction, slot))
-    }
-
-    pub fn source(&self, variable: Variable) -> Source {
-        self.variables.source(variable)
     }
 
     pub fn instruction(&self, index: usize) -> &'p Instruction {
@@ -119,15 +100,11 @@ impl<'p> Analysis<'p> {
         }
     }
 
+    /// The value of an operand whose variable never has another. A variable used by several
+    /// functions may be read before it is assigned, so it does not count.
     pub fn constant(&self, operand: Operand) -> Option<Constant<'p>> {
-        self.constant_value(self.variable(operand))
-    }
-
-    /// The value of a variable that never has another. One used by several functions may be
-    /// read before it is assigned, so it does not count.
-    fn constant_value(&self, variable: Variable) -> Option<Constant<'p>> {
+        let variable = self.variable(operand);
         match self.variables.source(variable) {
-            Source::Preset(Preset::Undefined) => Some(Constant::Undefined),
             Source::Preset(Preset::Number(number)) => Some(Constant::Number(number.into())),
             Source::Assigned(index) if self.variables.is_private(variable) => {
                 self.assigned_constant(index)

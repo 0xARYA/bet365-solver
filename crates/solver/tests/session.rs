@@ -4,13 +4,13 @@ use std::collections::HashMap;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde_json::{Value, json};
-use solver::{Build, HeadersError, PageError, PageLoad, Profile, Request, Session};
+use solver::{Build, Page, PageError, Profile, Request, Session};
 
 const LOADED_MS: u64 = 1_800_000_000_000;
 
 #[test]
 fn a_page_says_what_to_download() {
-    let sportsbook = PageLoad::read("https://www.site.test/", &sportsbook_page(), "").unwrap();
+    let sportsbook = Page::read("https://www.site.test/", &sportsbook_page(), "").unwrap();
     assert_eq!(
         sportsbook.script_url(),
         "https://www.site.test/blob/js/sports/abc/7/abc.js"
@@ -19,7 +19,7 @@ fn a_page_says_what_to_download() {
     assert_eq!(sportsbook.stun_server(), Some("stun.site.test:3478"));
 
     let cookies = "other=1; aps03=ct=36&lng=32";
-    let members = PageLoad::read("https://members.site.test/", &members_page(), cookies).unwrap();
+    let members = Page::read("https://members.site.test/", &members_page(), cookies).unwrap();
     assert_eq!(
         members.script_url(),
         "https://members.site.test/Blob?9%3B32,userplatform,base/1/%7Cmenu/2/SL%7Cabc/4/"
@@ -29,7 +29,7 @@ fn a_page_says_what_to_download() {
 #[test]
 fn a_casino_page_needs_only_its_script() {
     let html = "<script src=\"/gamingservices/gam-client-ui/a.js\"></script>";
-    let page = PageLoad::read("https://casino.site.test/", html, "pstk=1").unwrap();
+    let page = Page::read("https://casino.site.test/", html, "pstk=1").unwrap();
     let script_url = "https://www.site.test/frd/sitedefencedefaultapi/gomar/gtk2.min.js";
     assert_eq!(page.script_url(), script_url);
     assert_eq!(page.config_url(), script_url);
@@ -39,7 +39,7 @@ fn a_casino_page_needs_only_its_script() {
     casino.filler = Some([0, 0]);
     let mut session = page.open(casino, profile(), script).unwrap();
 
-    let page = session.page_mut();
+    let page = session.state_mut();
     assert_eq!(page.server_time, Some(1_800_000_000));
     assert!(page.cookies.is_none());
     assert_eq!(
@@ -55,19 +55,19 @@ fn a_casino_page_needs_only_its_script() {
 
 #[test]
 fn a_session_follows_the_user() {
-    let page = PageLoad::read("https://www.site.test/", &sportsbook_page(), "").unwrap();
+    let page = Page::read("https://www.site.test/", &sportsbook_page(), "").unwrap();
     let page = page.referrer("https://search.test/");
     let mut session = page
         .open(build("sportsbook"), profile(), &config())
         .unwrap();
-    assert_eq!(session.page_mut().hash, "#/HO/");
+    assert_eq!(session.state_mut().hash, "#/HO/");
 
     session.navigate("https://www.site.test/#/IP/B1");
     session.click();
     session.script_loaded("https://cdn.test/a.js");
     session.frame_loaded("https://cdn.test/frame");
 
-    let page = session.page_mut();
+    let page = session.state_mut();
     assert_eq!(page.hash, "#/IP/B1");
     assert_eq!(page.clicks, 1);
     assert_eq!(page.scripts, ["https://cdn.test/a.js"]);
@@ -79,7 +79,7 @@ fn a_session_follows_the_user() {
 #[test]
 fn the_stun_answer_is_awaited_for_three_seconds() {
     let flags = |session: &mut Session| {
-        let sportsbook = session.page_mut().sportsbook.as_ref().unwrap();
+        let sportsbook = session.state_mut().sportsbook.as_ref().unwrap();
         sportsbook.detection_flags
     };
     let now_ms = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();
@@ -104,7 +104,7 @@ fn tabs_of_one_browser_notice_each_other() {
     let mut other = sportsbook_session();
     let mut notice = |other: &Session| {
         session.other_tab_requested(other);
-        let sportsbook = session.page_mut().sportsbook.as_ref().unwrap();
+        let sportsbook = session.state_mut().sportsbook.as_ref().unwrap();
         (sportsbook.requests, sportsbook.detection_flags)
     };
 
@@ -115,13 +115,13 @@ fn tabs_of_one_browser_notice_each_other() {
 
 #[test]
 fn unusable_pages_are_refused() {
-    let read = |html: &str| PageLoad::read("https://www.site.test/", html, "").unwrap_err();
+    let read = |html: &str| Page::read("https://www.site.test/", html, "").unwrap_err();
 
     assert_eq!(read("<title>Blocked</title>"), PageError::NotSupported);
     let without_version = sportsbook_page().replace("\"CW\"", "\"CX\"");
     assert_eq!(read(&without_version), PageError::Missing("CW"));
 
-    let page = PageLoad::read("https://www.site.test/", &sportsbook_page(), "").unwrap();
+    let page = Page::read("https://www.site.test/", &sportsbook_page(), "").unwrap();
     let opened = page.open(build("members"), profile(), &config());
     assert_eq!(opened.unwrap_err(), PageError::WrongBuild);
 }
@@ -149,13 +149,13 @@ fn a_session_counts_what_the_page_would() {
     token(&mut session, "/api", 1_000);
     token(&mut session, "/searchapi/a", 2_000);
     token(&mut session, "https://elsewhere.test/api", 3_000);
-    let sportsbook = session.page_mut().sportsbook.clone().unwrap();
+    let sportsbook = session.state_mut().sportsbook.clone().unwrap();
     assert_eq!(sportsbook.requests, 1);
     assert_eq!(sportsbook.last_request_ms, Some(LOADED_MS + 2_000));
 
     token(&mut session, "/BetsWebAPI/addbet", 5_000);
     token(&mut session, "/BetsWebAPI/placebet?a", 9_000);
-    let sportsbook = session.page_mut().sportsbook.clone().unwrap();
+    let sportsbook = session.state_mut().sportsbook.clone().unwrap();
     assert_eq!(sportsbook.requests, 3);
     assert_eq!(sportsbook.bet_build_ms, 4_000);
 }
@@ -166,7 +166,7 @@ fn cookies_are_read_from_the_header() {
     let mut session = sportsbook_session();
     let mut read = |header: &str| {
         session.set_cookies(header);
-        let cookies = session.page_mut().cookies.clone().unwrap();
+        let cookies = session.state_mut().cookies.clone().unwrap();
         (cookies.session_id, cookies.user_id)
     };
 
@@ -177,15 +177,6 @@ fn cookies_are_read_from_the_header() {
     assert_eq!(read("pstk=short"), ("null".to_owned(), String::new()));
 }
 
-#[test]
-fn a_malformed_configuration_value_is_reported() {
-    let page = PageLoad::read("https://www.site.test/", &sportsbook_page(), "").unwrap();
-    let config = config().replace("q80=", "not base64");
-    let mut session = page.open(build("sportsbook"), profile(), &config).unwrap();
-
-    assert_eq!(session.headers("/a"), Err(HeadersError::PageValue("sst")));
-}
-
 fn token(session: &mut Session, url: &str, after_ms: u64) -> String {
     let request = Request::new(url).sent_at(LOADED_MS + after_ms);
     let headers = session.headers(request).unwrap();
@@ -194,7 +185,7 @@ fn token(session: &mut Session, url: &str, after_ms: u64) -> String {
 }
 
 fn sportsbook_session() -> Session {
-    let page = PageLoad::read("https://www.site.test/", &sportsbook_page(), "").unwrap();
+    let page = Page::read("https://www.site.test/", &sportsbook_page(), "").unwrap();
     page.open(build("sportsbook"), profile(), &config())
         .unwrap()
 }

@@ -5,7 +5,7 @@ use super::Context;
 use super::payload::KIND;
 use super::push;
 use super::record::{Record, push_text};
-use crate::page::{Page, Sportsbook};
+use crate::page_state::{PageState, Sportsbook};
 use builds::Script;
 
 const IGNORED_SCRIPTS: &[&str] = &["ProductCommon", "unpkg", "oobee"];
@@ -33,12 +33,14 @@ pub fn write(description: &mut Vec<u8>, context: &Context) {
     write_counters(&mut record, context);
     write_visitor(&mut record, context);
     write_request(&mut record, context);
+
     record.non_empty_text("pi", user.and_then(|user| user.platform_id.as_deref()));
     if script == Script::Sportsbook {
         record.integer("i_au", context.seconds_since_request());
         record.integer("i_pl", context.seconds_since_load());
     }
     record.non_empty_text("mv", page.manifest_version.as_deref());
+
     if script != Script::Members {
         record.0.extend_from_slice(context.device.fingerprint());
     }
@@ -64,11 +66,11 @@ fn write_counters(record: &mut Record, context: &Context) {
 
     if context.build.script == Script::Sportsbook {
         let fresh = Sportsbook::default();
-        let session = context.page.sportsbook.as_ref().unwrap_or(&fresh);
-        write_sources(record, "q", &session.iframes, IGNORED_FRAMES);
-        record.integer("i_r", session.requests.max(1).into());
-        record.integer("i_tf", session.first_bet_ms.into());
-        record.integer("i_bt", session.bet_build_ms.into());
+        let sportsbook = context.page.sportsbook.as_ref().unwrap_or(&fresh);
+        write_sources(record, "q", &sportsbook.iframes, IGNORED_FRAMES);
+        record.integer("i_r", sportsbook.requests.max(1).into());
+        record.integer("i_tf", sportsbook.first_bet_ms.into());
+        record.integer("i_bt", sportsbook.bet_build_ms.into());
         record.integer("i_cl", clicks);
         return;
     }
@@ -106,7 +108,7 @@ fn write_request(record: &mut Record, context: &Context) {
 
 /// Without a `Locator` the referrer is always reported; with one, only when it can be
 /// compared with the site's host and points elsewhere.
-fn external_referrer(page: &Page) -> Option<&str> {
+fn external_referrer(page: &PageState) -> Option<&str> {
     let referrer = page.referrer.as_str();
     let Some(user) = &page.user else {
         return Some(referrer);

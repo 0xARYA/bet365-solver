@@ -12,22 +12,28 @@ It also returns `X-Request-Id`, a random ID per page load, on the requests that 
 let device = Device::new(profile);
 
 // For each page you open
-let page = PageLoad::read(url, &html, &cookies)?;
-let config = get(page.config_url());
-let build = Build::from_script(&get(page.script_url()))?;
+let page = Page::read(url, &html, &cookies)?;
+
+let config = client.get(page.config_url()).send()?.text()?;
+let script = client.get(page.script_url()).send()?.text()?;
+
+let build = Build::from_script(&script)?;
 let mut session = page.open(build, device, &config)?;
 
 // Before each request
 let headers = session.headers(Request::new(url).body(&body))?;
 ```
 
-To record a `profile`, paste `collect/profile.js` into the console of the browser to present.
+To get a `profile`, open the browser you want to appear as and paste `collect/profile.js` into
+its console.
 
-- Send `device.user_agent()` with every request. On a mismatch the login form answers `200` with
-  an empty body, not an error.
-- Ask for headers right before each request, in the order you send them.
-- Open a new session whenever the page loads again, including after login.
-- Reuse a `Build` until `script_url()` changes.
+- Use `device.user_agent()` as your `User-Agent`. With a different one, login returns `200` with
+  an empty body.
+- Call `session.headers` once for each request, just before you send it. The header counts
+  requests, so the calls must be in the order the requests go out.
+- A session covers one page load. After a reload or a login, read the new page and open a new
+  session.
+- A `Build` stays valid until `page.script_url()` changes, so cache it by that URL.
 
 `cargo doc -p solver --open` covers clicks, navigation, tabs and the STUN check.
 

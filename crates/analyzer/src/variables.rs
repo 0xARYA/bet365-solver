@@ -71,6 +71,7 @@ impl Variables {
             "a register is used that no function owns"
         );
         sources.resize(flow.links.len(), Source::Unassigned);
+
         let mut variables = Self {
             operands: flow.operands,
             first_operand: flow.first_operand,
@@ -82,10 +83,6 @@ impl Variables {
         }
         variables.assign_sources(program, functions);
         Ok(variables)
-    }
-
-    pub fn len(&self) -> usize {
-        self.sources.len()
     }
 
     /// The variable the instruction assigns, if any, followed by those it uses.

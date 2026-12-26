@@ -152,26 +152,13 @@ impl Folder<'_> {
                 continue;
             }
 
-            let Some(source) = pending
-                .iter()
-                .rposition(|earlier| earlier.mentions(variable))
-            else {
+            let Some(source) = self.source(variable, pending, &steps[..position], thrown) else {
                 continue;
             };
-            let Statement::Assign { target, value } = &pending[source] else {
-                continue;
-            };
-            let movable = *target == variable
-                && (value.is_constant()
-                    || self.undisturbed(value, &pending[source + 1..], thrown)
-                        && self.passes(value, &steps[..position]));
-            if !movable {
-                continue;
-            }
-
             let Statement::Assign { value, .. } = pending.remove(source) else {
-                unreachable!("checked above");
+                unreachable!("a source is an assignment");
             };
+
             let reads_before = steps[..position]
                 .iter()
                 .filter(|step| matches!(step, Step::Read(_)))
@@ -180,6 +167,29 @@ impl Folder<'_> {
             return true;
         }
         false
+    }
+
+    /// Where the variable gets the value it is read with, if that value may move to the read
+    /// past the operands evaluated `earlier`.
+    fn source(
+        &self,
+        variable: Variable,
+        pending: &[Statement],
+        earlier: &[Step],
+        thrown: &Live,
+    ) -> Option<usize> {
+        let source = pending
+            .iter()
+            .rposition(|statement| statement.mentions(variable))?;
+        let Statement::Assign { target, value } = &pending[source] else {
+            return None;
+        };
+
+        let movable = *target == variable
+            && (value.is_constant()
+                || self.undisturbed(value, &pending[source + 1..], thrown)
+                    && self.passes(value, earlier));
+        movable.then_some(source)
     }
 
     /// Whether `value` may move past the statements that follow it. None of them may assign

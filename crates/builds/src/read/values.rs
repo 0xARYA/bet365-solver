@@ -1,27 +1,17 @@
-//! Finds each value of a build by the shape of the code using it, and settles on one
-//! candidate for each.
+//! Finds each value of a build by the code that uses it, and settles on one candidate for
+//! each.
 
 use analyzer::{Analysis, Constant, Operand, Variable};
 use anyhow::{Context, Result, bail, ensure};
 use disassembler::{BinaryOp, Instruction, Literal};
 
-use crate::Script;
+use crate::{Build, Script};
 
 /// First round constant of SHA-256, whose table has the same size as the mix table.
 const SHA256_FIRST: u32 = 0x428a_2f98;
 
 /// Fields whose value is written into the script.
 const STAMP_NAMES: [&str; 3] = ["i_vr", "i_hp", "i_kl"];
-
-pub struct Values {
-    pub script: Script,
-    pub key: [u8; 16],
-    pub prefix: [u8; 4],
-    pub filler: Option<[u8; 2]>,
-    pub mix_table: [u32; 64],
-    pub stamps: [u32; 3],
-    pub window_salt: u32,
-}
 
 /// Every candidate for every value.
 #[derive(Default)]
@@ -47,35 +37,31 @@ struct Branch {
     value: u32,
 }
 
-impl Values {
-    pub fn find(analysis: &Analysis) -> Result<Self> {
-        let mut candidates = Candidates::default();
-        for (index, instruction) in analysis.instructions() {
-            candidates.consider(analysis, index, instruction);
-        }
-
-        let mix_table = candidates.mix_table()?;
-        let key = candidates.key()?;
-        let mut stamps = [0; 3];
-        for (stamp, (found, name)) in stamps
-            .iter_mut()
-            .zip(candidates.stamps.iter().zip(STAMP_NAMES))
-        {
-            *stamp = only(found, name)?;
-        }
-        let window_salt = only(&candidates.window_salts, "window salt")?;
-        let (prefix, filler) = candidates.prefix(analysis)?;
-
-        Ok(Self {
-            script: candidates.script()?,
-            key,
-            prefix,
-            filler,
-            mix_table,
-            stamps,
-            window_salt,
-        })
+pub fn find(analysis: &Analysis) -> Result<Build> {
+    let mut candidates = Candidates::default();
+    for (index, instruction) in analysis.instructions() {
+        candidates.consider(analysis, index, instruction);
     }
+
+    let mix_table = candidates.mix_table()?;
+    let key = candidates.key()?;
+
+    let mut stamps = [0; 3];
+    for (stamp, name) in STAMP_NAMES.into_iter().enumerate() {
+        stamps[stamp] = only(&candidates.stamps[stamp], name)?;
+    }
+    let window_salt = only(&candidates.window_salts, "window salt")?;
+    let (prefix, filler) = candidates.prefix(analysis)?;
+
+    Ok(Build {
+        script: candidates.script()?,
+        key,
+        prefix,
+        filler,
+        mix_table,
+        stamps,
+        window_salt,
+    })
 }
 
 impl<'p> Candidates<'p> {
@@ -159,6 +145,7 @@ impl<'p> Candidates<'p> {
             return Ok(table.as_slice().try_into()?);
         }
         ensure!(lists.is_empty(), "found {} mix tables", lists.len());
+
         let mut chains = self
             .branches
             .chunk_by(|one, next| one.variable == next.variable)
@@ -201,14 +188,14 @@ impl<'p> Candidates<'p> {
         let [header] = self.headers.as_slice() else {
             bail!("expected one btoa call, found {}", self.headers.len());
         };
+        let [[first, second]] = self.versions.as_slice() else {
+            bail!("expected one version, found {}", self.versions.len());
+        };
+
         let mut terms = Vec::new();
         flatten_sum(analysis, *header, &mut terms);
         let [_, marker, filler, ..] = terms.as_slice() else {
             bail!("unexpected header layout");
-        };
-
-        let [[first, second]] = self.versions.as_slice() else {
-            bail!("expected one version, found {}", self.versions.len());
         };
         let marker_text = analysis.text(*marker).context("unexpected header marker")?;
         let marker = two_bytes(marker_text)?;
@@ -310,10 +297,10 @@ fn branch(analysis: &Analysis, condition: Operand, next: usize) -> Option<Branch
     else {
         return None;
     };
-    let place = Operand::new(next, 0);
+
     Some(Branch {
         index: number(analysis, expected)?,
-        variable: analysis.variable(place),
+        variable: analysis.variable(Operand::new(next, 0)),
         value: whole(*value)?,
     })
 }

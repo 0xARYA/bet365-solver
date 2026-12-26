@@ -3,7 +3,7 @@ use std::fmt::{self, Display, Formatter};
 use url::{Position, Url};
 
 use crate::device::Device;
-use crate::page::Page;
+use crate::page_state::PageState;
 use builds::{Build, Script};
 
 /// Reported in place of a gap when the page's loader has not sent a request yet.
@@ -13,7 +13,7 @@ const NO_PREVIOUS_REQUEST: i64 = 1111;
 pub struct Context<'a> {
     pub build: &'a Build,
     pub device: &'a Device,
-    pub page: &'a Page,
+    pub page: &'a PageState,
     pub seed: u32,
     pub loaded_ms: u64,
     pub sent_ms: u64,
@@ -63,8 +63,8 @@ impl Context<'_> {
     }
 
     pub fn detection_flags(&self) -> u32 {
-        let session = self.page.sportsbook.as_ref();
-        let raised = session.map_or(0, |session| session.detection_flags);
+        let sportsbook = self.page.sportsbook.as_ref();
+        let raised = sportsbook.map_or(0, |sportsbook| sportsbook.detection_flags);
         self.device.profile().detection_flags | raised
     }
 
@@ -73,9 +73,9 @@ impl Context<'_> {
     }
 
     pub fn seconds_since_request(&self) -> i64 {
-        let session = self.page.sportsbook.as_ref();
-        session
-            .and_then(|session| session.last_request_ms)
+        let sportsbook = self.page.sportsbook.as_ref();
+        sportsbook
+            .and_then(|sportsbook| sportsbook.last_request_ms)
             .map_or(NO_PREVIOUS_REQUEST, |sent_ms| self.seconds_since(sent_ms))
     }
 

@@ -7,7 +7,6 @@
 //! ```
 
 use crate::{
-    constants::replace_in,
     effects::Effects,
     tree::{Expression, Statement, Variable},
 };
@@ -116,17 +115,13 @@ impl Link {
     pub fn repeat_in(&self, statement: &mut Statement) {
         let remembered = Expression::Variable(self.remembered);
         for operand in statement.operands_mut() {
-            replace_in(operand, &remembered, &self.value);
+            operand.replace(&remembered, &self.value);
         }
     }
 
     pub fn joined(self) -> Statement {
         let mut rest = self.rest;
-        replace_in(
-            &mut rest,
-            &Expression::Variable(self.remembered),
-            &self.value,
-        );
+        rest.replace(&Expression::Variable(self.remembered), &self.value);
 
         Statement::Assign {
             target: self.condition,

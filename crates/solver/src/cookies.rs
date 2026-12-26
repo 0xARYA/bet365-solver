@@ -1,6 +1,6 @@
 //! Reads the `Cookie` header the way the site's scripts read `document.cookie`.
 
-use crate::page::Cookies;
+use crate::page_state::Cookies;
 
 impl Cookies {
     /// The values the scripts report, out of everything the browser would send.

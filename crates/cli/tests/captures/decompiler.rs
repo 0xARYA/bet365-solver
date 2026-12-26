@@ -9,7 +9,7 @@ fn capture(name: &str) -> String {
 #[test]
 #[ignore = "needs captures"]
 fn output_is_valid_and_declares_every_variable() {
-    for name in ["www", "members"] {
+    for name in ["www", "members", "gtk2"] {
         let source = capture(name);
         let allocator = Allocator::default();
         let parsed = Parser::new(&allocator, &source, SourceType::script()).parse();
@@ -114,7 +114,7 @@ fn results_the_interpreter_overwrites_are_not_assigned() {
 #[test]
 #[ignore = "needs captures"]
 fn runnable_code_is_valid_and_guards_what_can_fail() {
-    for name in ["www", "members"] {
+    for name in ["www", "members", "gtk2"] {
         let source = pipeline(name).runnable().unwrap();
         let allocator = Allocator::default();
         let parsed = Parser::new(&allocator, &source, SourceType::script()).parse();

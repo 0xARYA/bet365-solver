@@ -1,6 +1,5 @@
 use anyhow::{Context, Result, ensure};
 use extractor::{Machine, Op};
-
 use smallvec::SmallVec;
 
 use crate::instruction::{Address, Binding, Instruction, Literal, RegisterList};
@@ -22,6 +21,7 @@ pub fn decode(machine: &Machine) -> Result<Vec<(Address, Instruction)>> {
             .with_context(|| format!("at {address:#x}"))?;
         instructions.push((address as Address, instruction));
     }
+
     Ok(instructions)
 }
 

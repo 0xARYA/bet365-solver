@@ -1,10 +1,10 @@
 //! Static reimplementation of the request headers the site's scripts compute.
 //!
-//! The caller downloads pages and sends requests with their own HTTP client. This crate reads
-//! what it needs from those downloads and says which headers to add:
+//! It reads what it needs from the pages the caller downloads, and says which headers to add to
+//! each request:
 //!
 //! ```no_run
-//! use solver::{Build, Device, PageLoad, Profile, Request};
+//! use solver::{Build, Device, Page, Profile, Request};
 //!
 //! # #[cfg(feature = "read")]
 //! # fn run(profile: Profile, html: &str, cookies: &str, get: impl Fn(&str) -> String) -> Result<(), Box<dyn std::error::Error>> {
@@ -12,7 +12,7 @@
 //! let device = Device::new(profile);
 //!
 //! // For each page opened, from its address, body and cookies:
-//! let page = PageLoad::read("https://www.bet365.com/", html, cookies)?;
+//! let page = Page::read("https://www.bet365.com/", html, cookies)?;
 //! let config = get(page.config_url());
 //! let build = Build::from_script(&get(page.script_url()))?;
 //! let mut session = page.open(build, device, &config)?;
@@ -27,7 +27,7 @@
 //! Send every request with [`Device::user_agent`], from the page download on.
 //!
 //! The script stays the same until its address changes, so keep each [`Build`] by its
-//! [`PageLoad::script_url`]. It can be stored with serde. Share builds as `Arc<Build>` and
+//! [`Page::script_url`]. It can be stored with serde. Share builds as `Arc<Build>` and
 //! devices as clones of one [`Device`].
 //!
 //! The `read` feature, on by default, is what `Build::from_script` needs. Turn it off where
@@ -41,7 +41,7 @@ mod device;
 mod error;
 mod integrity;
 mod page;
-mod page_load;
+mod page_state;
 mod profile;
 mod request;
 mod server_time;
@@ -54,8 +54,8 @@ pub use builds::{Build, Script};
 pub use client::Client;
 pub use device::Device;
 pub use error::{HeadersError, PageError};
-pub use page::{Cookies, Page, Sportsbook, User};
-pub use page_load::PageLoad;
+pub use page::Page;
+pub use page_state::{Cookies, PageState, Sportsbook, User};
 pub use profile::Profile;
 pub use request::Request;
 pub use server_time::embedded_server_time;

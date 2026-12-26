@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, ensure};
 use base64::{Engine, engine::general_purpose::STANDARD};
 use oxc::{
     ast::ast::*,
@@ -23,9 +23,11 @@ pub fn locate(program: &Program) -> Result<Located> {
     let (bytecode, registers, ip) =
         most_common(survey.fetches).context("no instruction fetch found")?;
     let handler_table = most_common(survey.tables).context("no handler table found")?;
+
+    ensure!(!survey.longest_base64.is_empty(), "no bytecode found");
     let bytecode_bytes = STANDARD
         .decode(&survey.longest_base64)
-        .context("no bytecode found")?;
+        .context("the bytecode is not base64")?;
 
     Ok(Located {
         interpreter: Interpreter {
