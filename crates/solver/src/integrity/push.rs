@@ -46,5 +46,10 @@ pub fn write_batch(record: &mut Record, context: &Context) {
 }
 
 fn is_push_request(context: &Context) -> bool {
-    context.url.path().starts_with("/zap/")
+    is_push(context.raw_url)
+}
+
+/// Whether the address, as the page writes it, is that of live data.
+pub fn is_push(url: &str) -> bool {
+    url.starts_with("/zap/")
 }

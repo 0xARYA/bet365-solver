@@ -12,6 +12,8 @@ fn follows_values_that_rotate() {
     let mut casino = Captured::new("gtk2.js");
     let original = casino.build().unwrap();
 
+    assert_eq!(original.exempt_version, [0x7f, 0]);
+
     casino.replace_number(45.0, 46.0);
     casino.replace_number(157.0, 9.0);
     casino.replace_number(40503.0, 7.0);

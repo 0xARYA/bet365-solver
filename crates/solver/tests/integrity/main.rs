@@ -69,14 +69,23 @@ fn members_headers_follow_the_page() {
 fn profile_capture_reads_what_the_script_reads() {
     let (path, _) = capture("gtk2.js");
     let snippet = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../collect/profile.js");
-    let case = cases::with(json!({}));
+    // The captured script is the casino's, so `profile.js` reads the casino's storage.
+    let case = cases::with(json!({ "/page/host": "casino.bet365.com" }));
 
     let captured = oracle::evaluate(&path, &snippet, &case);
     let captured: Profile = serde_json::from_str(&captured).unwrap();
     let expected: Profile = read(&case["profile"]);
 
     assert_eq!(captured.canvas_images, expected.canvas_images);
-    assert_eq!(captured.install_id, expected.install_id);
+    let captured_storage = captured.storage.casino;
+    assert_eq!(
+        captured_storage.install_id,
+        expected.storage.casino.install_id
+    );
+    assert_eq!(captured_storage.accounts, 0);
+    assert!(!captured.no_pointer);
+    assert_eq!(captured.stack_marker, Some('K'));
+    assert_eq!((captured.detection_flags, captured.tamper_flags), (0, 0));
     for (name, value) in &captured.system_colors {
         let expected = expected.system_colors.get(name);
         assert_eq!(value, expected.map_or("rgba(0, 0, 0, 0)", String::as_str));

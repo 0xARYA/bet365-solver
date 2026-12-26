@@ -2,8 +2,10 @@ use std::fmt::{self, Display, Formatter};
 
 use url::{Position, Url};
 
+use super::Flags;
 use crate::device::Device;
 use crate::page_state::PageState;
+use crate::storage::SiteStorage;
 use builds::{Build, Script};
 
 /// Reported in place of a gap when the page's loader has not sent a request yet.
@@ -15,10 +17,11 @@ pub struct Context<'a> {
     pub device: &'a Device,
     pub page: &'a PageState,
     pub seed: u32,
+    pub storage: &'a SiteStorage,
     pub loaded_ms: u64,
     pub sent_ms: u64,
-    /// From [`seal_start`](super::seal_start).
-    pub seal_start: u32,
+    /// From [`seal_start`](super::seal_start), with the flags it was computed for.
+    pub seal_start: (Flags, u32),
     /// As the caller wrote it.
     pub raw_url: &'a str,
     pub url: &'a Url,
@@ -56,16 +59,26 @@ impl Context<'_> {
 
     /// The send time on the server's clock.
     pub fn server_ms(&self) -> i64 {
-        let offset = self.page.server_time.map_or(0, |server_time| {
-            1000 * (server_time - (self.loaded_ms / 1000) as i64)
-        });
-        self.sent_ms as i64 + offset
+        self.page.server_ms(self.loaded_ms, self.sent_ms)
     }
 
-    pub fn detection_flags(&self) -> u32 {
-        let sportsbook = self.page.sportsbook.as_ref();
-        let raised = sportsbook.map_or(0, |sportsbook| sportsbook.detection_flags);
-        self.device.profile().detection_flags | raised
+    pub fn prefix(&self) -> [u8; 4] {
+        let [first, second, marker @ ..] = self.build.prefix;
+        let [first, second] = match self.page.is_exempt {
+            true => self.build.exempt_version,
+            false => [first, second],
+        };
+        [first, second, marker[0], marker[1]]
+    }
+
+    /// Set by the script on every request: 1 in the site's own app, 2 elsewhere.
+    pub fn kind(&self) -> i64 {
+        let is_app = self.build.script == Script::Sportsbook && self.page.is_app;
+        if is_app { 1 } else { 2 }
+    }
+
+    pub fn flags(&self) -> Flags {
+        Flags::new(self.build, self.device.profile(), self.page)
     }
 
     pub fn seconds_since_load(&self) -> i64 {

@@ -181,6 +181,9 @@ impl Page {
             return Err(PageError::Missing("SST"));
         }
         self.state.sst = Some(sst);
+        let io = text(&visitor, "IO");
+        self.state.is_exempt = io.as_deref() == Some("1");
+        self.state.clicks_unhooked = io.as_deref() != Some("0");
         self.state.currency_rate = text(&visitor, "CURRENCY_EXCHANGE_RATE");
 
         let user = self.state.user.get_or_insert_default();

@@ -4,6 +4,7 @@ description = "Recovers the bytecode, opcodes and registers of a script's virtua
 version.workspace = true
 edition.workspace = true
 publish.workspace = true
+license.workspace = true
 
 [lints]
 workspace = true

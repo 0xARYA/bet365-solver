@@ -38,6 +38,54 @@
   const unstable = firstImage !== first.toDataURL();
   const secondImage = draw("x9-FP-v1-bravo").toDataURL();
 
+  // Checks of the script that a genuine browser can fail because of how it is built or set up.
+  // Those for automation and tampering are left out, which keeps their bits at zero.
+  const agent = navigator.userAgent;
+  let detections = 0;
+  let tampering = 0;
+
+  const isDesktopChrome = /Chrome/.test(agent) && !/Android|Windows NT 6\.2/.test(agent);
+  if (isDesktopChrome && window.MediaSource && MediaSource.isTypeSupported) {
+    const plays = (codecs) => MediaSource.isTypeSupported(`video/mp4; codecs="${codecs}"`);
+    if (!plays("avc1.42E01E, mp4a.40.2") || plays("avc1.42E01E, mp4a.402")) tampering |= 1 << 14;
+    if (navigator.mediaCapabilities && !plays("avc1.42E01E")) tampering |= 1 << 13;
+  }
+
+  const plugins = [...(navigator.plugins || [])].map((plugin) => plugin.name);
+  const hasViewer = plugins.some((name) => /^(Chrome|Microsoft Edge) PDF Viewer$/.test(name));
+  const hasFewPlugins = plugins.length === 2 || plugins.length === 3;
+  if (window.chrome && hasFewPlugins && !hasViewer && !/Android|OPR|QtWebEngine/.test(agent)) {
+    tampering |= 1 << 9;
+  }
+
+  const memory = navigator.deviceMemory;
+  if (memory !== undefined && !(Number.isInteger(memory) && memory >= 1 && memory <= 128)) {
+    detections |= 1 << 19;
+  }
+
+  const sample = document.createElement("div");
+  sample.innerText = "bet365-Sportsbook";
+  sample.style.cssText = "font-family: Wingdings; display: inline; font-size: 12px";
+  document.body.appendChild(sample);
+  const width = parseInt(sample.getBoundingClientRect().width);
+  document.body.removeChild(sample);
+  const hasWingdings = width === 171;
+  const mayHaveWingdings = /windows|macintosh|cros/i.test(agent);
+  if ((hasWingdings && !mayHaveWingdings) || (width < 100 && /windows/i.test(agent))) {
+    tampering |= 1 << 26;
+    detections |= 1 << 8;
+  }
+
+  // Each part of the site has a storage of its own, and this reads that of the open page. Run it
+  // on the others too and put their entries together, or leave them out for a first visit.
+  const site = /^(members|casino)\./.exec(location.host)?.[1] ?? "sportsbook";
+  const accounts = localStorage.getItem("cf4");
+  const stored = {
+    install_id: Number(localStorage.getItem("cf3")) || null,
+    accounts: accounts ? accounts.split(";").length : 0,
+    bsv: localStorage.getItem("bsv"),
+  };
+
   return JSON.stringify({
     user_agent: navigator.userAgent,
     timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
@@ -48,8 +96,10 @@
     system_colors: colors,
     canvas_images: [firstImage, secondImage],
     canvas_unstable: unstable,
-    install_id: Number(localStorage.getItem("cf3") || Math.floor(Math.random() * 0x7fffffff)),
-    known_accounts: localStorage.getItem("cf4"),
-    bsv: localStorage.getItem("bsv"),
+    no_pointer: matchMedia("(pointer: none)").matches,
+    storage: { [site]: stored },
+    stack_marker: (navigator.vendor || "").startsWith("Apple") ? "I" : "K",
+    detection_flags: detections,
+    tamper_flags: tampering,
   });
 })();

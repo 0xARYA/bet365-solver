@@ -8,9 +8,10 @@ use url::Url;
 
 use crate::device::Device;
 use crate::error::HeadersError;
-use crate::integrity;
+use crate::integrity::{self, Flags};
 use crate::page_state::PageState;
 use crate::request::Request;
+use crate::storage::SiteStorage;
 use builds::{Build, Script};
 
 /// The sportsbook sends logins to the members host, signed although it is another one.
@@ -24,8 +25,9 @@ pub struct Client {
     build: Arc<Build>,
     device: Device,
     page: PageState,
+    storage: SiteStorage,
     seed: u32,
-    seal_start: u32,
+    seal_start: (Flags, u32),
     guid: HeaderValue,
     loaded_ms: u64,
 }
@@ -37,7 +39,8 @@ impl Client {
         let (build, device) = (build.into(), device.into());
         let seed = rand::random_range(0..0x7fff_ffff);
         Self {
-            seal_start: seal_start(&build, &device, seed),
+            storage: device.site_storage(build.script).clone(),
+            seal_start: seal_start(&build, &device, &page, seed),
             build,
             device,
             page,
@@ -50,7 +53,7 @@ impl Client {
     /// Fixes the number the script draws at load.
     pub fn with_seed(mut self, seed: u32) -> Self {
         self.seed = seed;
-        self.seal_start = seal_start(&self.build, &self.device, seed);
+        self.seal_start = seal_start(&self.build, &self.device, &self.page, seed);
         self
     }
 
@@ -104,6 +107,15 @@ impl Client {
         self.build.script
     }
 
+    pub(crate) fn device(&self) -> &Device {
+        &self.device
+    }
+
+    /// A time on the server's clock.
+    pub(crate) fn server_ms(&self, local_ms: u64) -> i64 {
+        self.page.server_ms(self.loaded_ms, local_ms)
+    }
+
     pub(crate) fn page(&self) -> &PageState {
         &self.page
     }
@@ -135,6 +147,7 @@ impl Client {
             page: &self.page,
             seed: self.seed,
             seal_start: self.seal_start,
+            storage: &self.storage,
             loaded_ms: self.loaded_ms,
             sent_ms: request.sent_ms.unwrap_or_else(now_ms),
             raw_url: request.url,
@@ -156,9 +169,11 @@ impl Client {
     }
 }
 
-fn seal_start(build: &Build, device: &Device, seed: u32) -> u32 {
+fn seal_start(build: &Build, device: &Device, page: &PageState, seed: u32) -> (Flags, u32) {
     let profile = device.profile();
-    integrity::seal_start(build, profile, profile.detection_flags, seed)
+    let flags = Flags::new(build, profile, page);
+    let state = integrity::seal_start(build, &profile.timezone, flags, seed);
+    (flags, state)
 }
 
 /// The page's own comparison: relative addresses match, others need the exact host.

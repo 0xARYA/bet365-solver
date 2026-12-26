@@ -24,6 +24,19 @@ pub struct PageState {
     pub guid: Option<String>,
     /// Clicks the page has handled so far. Reported by the members and sportsbook scripts.
     pub clicks: u32,
+    /// Bits the script raises in field `q` while the page is open, besides those of the
+    /// [`Profile`](crate::Profile).
+    pub detection_flags: u32,
+    /// The same for field `r`.
+    pub tamper_flags: u32,
+    /// `flashvars.IO` is 1: the site has the script skip most of its checks and say so.
+    pub is_exempt: bool,
+    /// `flashvars.IO` is anything but 0: the script never installed its click handler, so it
+    /// reports no `i_cl`. True only in the brief boot window before `flashvars` is populated;
+    /// a loaded page has `IO` 0 and reports clicks.
+    pub clicks_unhooked: bool,
+    /// The sportsbook runs inside the site's own app: `boot.isAppRequest` is 1.
+    pub is_app: bool,
     /// Sportsbook session counters. Required by the sportsbook script.
     pub sportsbook: Option<Sportsbook>,
     pub cookies: Option<Cookies>,
@@ -41,6 +54,14 @@ impl PageState {
             ..Self::default()
         }
     }
+
+    /// A time on the server's clock.
+    pub(crate) fn server_ms(&self, loaded_ms: u64, local_ms: u64) -> i64 {
+        let offset = self.server_time.map_or(0, |server_time| {
+            1000 * (server_time - (loaded_ms / 1000) as i64)
+        });
+        local_ms as i64 + offset
+    }
 }
 
 /// What the sportsbook script counts over a page's life. Start at [`Sportsbook::default`]
@@ -48,7 +69,7 @@ impl PageState {
 #[derive(Debug, Clone, Default, Deserialize, Serialize)]
 #[serde(default)]
 pub struct Sportsbook {
-    /// Requests the page has made that the script counts; its own counts here. One or more.
+    /// Requests the page has made that the script counts, with the one being sent if it does.
     pub requests: u32,
     /// `src` of each tracked iframe on the page.
     pub iframes: Vec<String>,
@@ -57,19 +78,35 @@ pub struct Sportsbook {
     /// Milliseconds from page load to the first place-bet. Zero until a bet.
     pub first_bet_ms: u32,
     /// Clock reading when the page's loader last sent a request, for the seconds-since field.
-    /// `None` on the first request of the page (reported as 1111).
+    /// The loader sends everything but live data, so for its own requests that is now. `None`
+    /// until its second request (reported as 1111).
     pub last_request_ms: Option<u64>,
     /// Batch subscribe and unsubscribe topic strings, reported only on a `/zap/` request.
     pub subscribe: Option<String>,
     pub unsubscribe: Option<String>,
-    /// The address in the answer to a [`StunQuery`](crate::StunQuery).
-    pub stun_address: Option<Ipv6Addr>,
-    /// Bits the script raises in field `q` while the page is open, besides those of the
-    /// [`Profile`](crate::Profile).
-    pub detection_flags: u32,
+    /// The address in each answer to a [`StunQuery`](crate::StunQuery). A browser asks once
+    /// for each network it is on.
+    pub stun_addresses: Vec<Ipv6Addr>,
+    /// Where the browser says the visitor is, once the page has asked it.
+    pub position: Option<Position>,
     /// Count of currently subscribed push topics, reported as `i_pc` on a `/zap/` request
     /// when the connection id is known.
     pub subscribed_topics: Option<u32>,
+}
+
+/// A `GeolocationPosition`, with its coordinates.
+#[derive(Debug, Clone, Default, PartialEq, Deserialize, Serialize)]
+#[serde(default)]
+pub struct Position {
+    pub latitude: f64,
+    pub longitude: f64,
+    pub accuracy: Option<f64>,
+    pub altitude: Option<f64>,
+    pub altitude_accuracy: Option<f64>,
+    pub speed: Option<f64>,
+    pub heading: Option<f64>,
+    /// When it was measured, in milliseconds since the epoch.
+    pub timestamp: i64,
 }
 
 #[derive(Debug, Clone, Default, Deserialize, Serialize)]
