@@ -43,6 +43,12 @@ const STUN_TIMEOUT_MS: u64 = 40_000;
 
 /// Raised in field `r` by more requests in one minute of the clock than these.
 const TOO_MANY_REQUESTS: u32 = 1 << 4;
+// These three limits are literals in the script's own rate check (the function that buckets
+// requests by `getHours`/`getMinutes` and raises `r` bit 4; `f_0b04a` in a decompiled www
+// build). They are script-coupled like the key or the tables, but are not read into `Build`:
+// the check is only worth hardening if the site retunes it, so re-read them from a new build
+// if the rate flag ever appears on an ordinary session. `160` is the limit under the native
+// app (` Gen6 `), `240` otherwise, and `5` applies to `refreshslip` requests.
 const REQUESTS_A_MINUTE: u32 = 240;
 const REQUESTS_A_MINUTE_IN_APP: u32 = 160;
 const SLIP_REFRESHES_A_MINUTE: u32 = 5;
