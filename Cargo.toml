@@ -1,0 +1,32 @@
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.dependencies]
+anyhow = "1"
+base64 = "0.22"
+oxc = { git = "https://github.com/oxc-project/oxc", tag = "crates_v0.164.0", features = ["ast_visit", "codegen"] }
+serde = { version = "1", features = ["derive"] }
+sha2 = "0.11"
+smallvec = { version = "1", features = ["union"] }
+oxc_formatter = { git = "https://github.com/oxc-project/oxc", tag = "crates_v0.164.0" }
+analyzer = { path = "crates/analyzer" }
+builds = { path = "crates/builds" }
+extractor = { path = "crates/extractor" }
+disassembler = { path = "crates/disassembler" }
+lifter = { path = "crates/lifter" }
+decompiler = { path = "crates/decompiler" }
+
+# The tool spends its time in oxc and in small allocations, which both gain from inlining
+# across crates.
+[profile.release]
+lto = "fat"
+codegen-units = 1

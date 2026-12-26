@@ -1,0 +1,19 @@
+[package]
+name = "cli"
+description = "Runs the stages from the command line"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+anyhow.workspace = true
+decompiler.workspace = true
+disassembler.workspace = true
+extractor.workspace = true
+lifter.workspace = true
+
+[dev-dependencies]
+oxc = { workspace = true, features = ["semantic"] }

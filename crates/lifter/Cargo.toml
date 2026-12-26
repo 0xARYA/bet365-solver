@@ -1,0 +1,16 @@
+[package]
+name = "lifter"
+description = "Recovers control flow and turns register code into expressions"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+analyzer.workspace = true
+anyhow.workspace = true
+disassembler.workspace = true
+extractor.workspace = true
+smallvec.workspace = true

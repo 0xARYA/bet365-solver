@@ -1,0 +1,48 @@
+//! Live-data push topics, which the sportsbook reports only on requests to `/zap/`.
+
+use super::Context;
+use super::record::Record;
+
+/// The subscribed-topic count and the connection it belongs to.
+pub fn write_subscription(record: &mut Record, context: &Context) {
+    let page = context.page;
+    let connection = page.connection_id.as_deref().filter(|id| !id.is_empty());
+    let topics = page.sportsbook.as_ref().and_then(|s| s.subscribed_topics);
+
+    if is_push_request(context)
+        && let (Some(topics), Some(connection)) = (topics, connection)
+    {
+        record.integer("i_pc", topics.into());
+        record.text("pc", connection);
+    }
+}
+
+/// The topics this request subscribes to and unsubscribes from.
+///
+/// The script also cuts long lists at 1023 characters, but its interpreter then restores the
+/// uncut ones, so they are sent whole.
+pub fn write_batch(record: &mut Record, context: &Context) {
+    let Some(session) = context.page.sportsbook.as_ref() else {
+        return;
+    };
+    if !is_push_request(context) {
+        return;
+    }
+
+    let subscribe = session.subscribe.as_deref().filter(|list| !list.is_empty());
+    let unsubscribe = session.unsubscribe.as_deref();
+    let unsubscribe = unsubscribe.filter(|list| !list.is_empty());
+
+    match (subscribe, unsubscribe) {
+        (Some(subscribe), Some(unsubscribe)) => {
+            record.display("pub", format_args!("s{subscribe}|u{unsubscribe}"));
+        }
+        (Some(subscribe), None) => record.display("pub", format_args!("s{subscribe}")),
+        (None, Some(unsubscribe)) => record.display("pub", format_args!("u{unsubscribe}")),
+        (None, None) => {}
+    }
+}
+
+fn is_push_request(context: &Context) -> bool {
+    context.url.path().starts_with("/zap/")
+}

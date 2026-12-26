@@ -1,0 +1,11 @@
+/target/
+
+# The site's scripts and everything generated from them stay out of the repository.
+/captures/
+/out/
+
+# Local scripts for checking decompiled programs against the originals.
+/verification/
+
+# Browser recordings hold live sessions.
+*.har

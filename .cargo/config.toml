@@ -1,0 +1,2 @@
+[alias]
+verify = "test --workspace -- --include-ignored"
